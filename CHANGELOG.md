@@ -6,6 +6,7 @@
 
 # Unreleased
 
+- Add Ragdoll Auto Rig (Tools > UnscriptedEngine > Physics > Ragdoll Auto Rig): Humanoid and name-based bone detection, sized colliders, proportional masses, side-aware CharacterJoint limits, Undo support, and a runtime RagdollComponent toggle. Detached or control-rig skeletons build too: weight-aware loose detection, and stray skinned bones follow the nearest body while ragdolling. See Docs/Ragdoll.md.
 - Add an overhead speech-bubble creator for existing pawns and a standalone SpeechBubbleInteraction component, with local-only interaction completion events, timed greetings, and independent shop/quest composition.
 - Add reusable dialogue assets and independent sessions with branching choices, screen/world presenters, pooled choice buttons, text reveal, timed chatter, controller-specific input focus, and local NPC interaction integration. See Docs/Dialogue.md and the Dialogue prototype demo.
 - Add composable gameplay saves with explicit versioned modules, prepared restoration, named slots, dirty tracking, checksummed two-generation recovery, native files, and transaction-confirmed Web IndexedDB storage.

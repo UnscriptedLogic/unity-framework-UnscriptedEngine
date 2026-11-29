@@ -101,6 +101,7 @@ namespace UnscriptedEngine.Configuration
                 {
                     if (field.IsStatic || field.IsLiteral || field.IsInitOnly || field.IsNotSerialized
                         || field.IsDefined(typeof(HideInInspector), true)
+                        || field.IsDefined(typeof(NotConfigurableAttribute), true)
                         || (!field.IsPublic && !field.IsDefined(typeof(SerializeField), true)
                             && !field.IsDefined(typeof(SerializeReference), true))) continue;
                     HeaderAttribute header = field.GetCustomAttribute<HeaderAttribute>();

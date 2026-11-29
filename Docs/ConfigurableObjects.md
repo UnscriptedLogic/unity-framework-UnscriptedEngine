@@ -6,7 +6,7 @@ An empty **Components** list discovers MonoBehaviours on that GameObject. Assign
 
 ## Supported fields
 
-Public serialized fields and private `[SerializeField]` fields are discovered through the component's inheritance chain. `[HideInInspector]`, `[NonSerialized]`, static and readonly fields are excluded. Unity base implementation fields are excluded. Header, tooltip, Inspector name, Range and Min attributes supply presentation and validation metadata.
+Public serialized fields and private `[SerializeField]` fields are discovered through the component's inheritance chain. `[HideInInspector]`, `[NotConfigurable]`, `[NonSerialized]`, static and readonly fields are excluded. Use `[NotConfigurable]` for authoring-only fields, such as object references, that should stay in the Inspector but not appear in the runtime panel. Unity base implementation fields are excluded. Header, tooltip, Inspector name, Range and Min attributes supply presentation and validation metadata.
 
 | Field | Runtime control |
 | --- | --- |
