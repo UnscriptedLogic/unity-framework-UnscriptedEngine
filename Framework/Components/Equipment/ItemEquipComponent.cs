@@ -245,6 +245,14 @@ public class ItemEquipComponent : UObjectComponent
         return handled;
     }
 
+    /// <summary>Offer scroll input to the held behaviour on the local owner. True means it was consumed.</summary>
+    public bool Scroll(float delta)
+    {
+        if (!isActiveAndEnabled || !CanTick || refreshing || clearing || heldBehaviour == null
+            || delta == 0f || float.IsNaN(delta) || (IsSpawned && !IsOwner)) return false;
+        return heldBehaviour.Scroll(delta);
+    }
+
     /// <summary>Call on input focus loss or unpossession, even when gameplay input is blocked.</summary>
     public void CancelUse()
     {
