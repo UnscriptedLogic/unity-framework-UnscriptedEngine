@@ -8,7 +8,7 @@ using Unity.Collections;
 
 namespace UnscriptedEngine
 {
-    public class UInventoryComponent : UObjectComponent, IInventory
+    public partial class UInventoryComponent : UObjectComponent, IInventory
     {
         [SerializeField, Min(0), Tooltip("Number of zero-based slots available in this inventory.")]
         private int inventorySize = 10;
@@ -53,7 +53,8 @@ namespace UnscriptedEngine
             foreach (var pair in slots)
                 entries[index++] = new InventoryEntry
                 {
-                    Slot = pair.Key, Quantity = pair.Value.Quantity, ItemId = pair.Value.Item.NetworkId
+                    Slot = pair.Key, Quantity = pair.Value.Quantity, ItemId = pair.Value.Item.NetworkId,
+                    InstanceId = new FixedString64Bytes(pair.Value.InstanceId ?? string.Empty)
                 };
             replicatedInventory.Value = new InventorySnapshot { Capacity = inventorySize, Entries = entries };
         }
@@ -63,11 +64,16 @@ namespace UnscriptedEngine
             if (IsServer) return;
             Initialize();
             var replacement = new Dictionary<int, InventorySlot>();
+            HashSet<string> instanceIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in current.Entries ?? Array.Empty<InventoryEntry>())
             {
                 var item = ItemNetworkCatalog.Resolve(entry.ItemId.ToString());
                 if (item == null) { Debug.LogError($"Unknown network item '{entry.ItemId}'. Rebuild the item catalog.", this); return; }
-                replacement.Add(entry.Slot, new InventorySlot(item, entry.Quantity));
+                if (entry.Slot < 0 || entry.Slot >= current.Capacity || entry.Quantity < 1 ||
+                    replacement.ContainsKey(entry.Slot)) return;
+                string id = entry.InstanceId.Length == 0 ? null : entry.InstanceId.ToString();
+                if (id != null && (!Guid.TryParseExact(id, "N", out _) || entry.Quantity != 1 || !instanceIds.Add(id))) return;
+                replacement.Add(entry.Slot, new InventorySlot(item, entry.Quantity, id, null));
             }
             slots.Clear();
             foreach (var pair in replacement) slots.Add(pair.Key, pair.Value);
@@ -78,14 +84,15 @@ namespace UnscriptedEngine
         public struct InventoryEntry : INetworkSerializable, IEquatable<InventoryEntry>
         {
             public int Slot, Quantity;
-            public FixedString64Bytes ItemId;
+            public FixedString64Bytes ItemId, InstanceId;
             public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
             {
                 serializer.SerializeValue(ref Slot);
                 serializer.SerializeValue(ref Quantity);
                 serializer.SerializeValue(ref ItemId);
+                serializer.SerializeValue(ref InstanceId);
             }
-            public bool Equals(InventoryEntry other) => Slot == other.Slot && Quantity == other.Quantity && ItemId.Equals(other.ItemId);
+            public bool Equals(InventoryEntry other) => Slot == other.Slot && Quantity == other.Quantity && ItemId.Equals(other.ItemId) && InstanceId.Equals(other.InstanceId);
         }
 
         public struct InventorySnapshot : INetworkSerializable, IEquatable<InventorySnapshot>
@@ -137,11 +144,11 @@ namespace UnscriptedEngine
             var result = PlanAddItem(itemDataSo, quantity, out var additions);
             if (result.Success)
             {
-                foreach (var addition in additions)
-                {
-                    int existingQuantity = slots.TryGetValue(addition.Key, out var slot) ? slot.Quantity : 0;
-                    slots[addition.Key] = new InventorySlot(itemDataSo, existingQuantity + addition.Value);
-                }
+                Dictionary<int, InventorySlot> staged = new Dictionary<int, InventorySlot>();
+                if (!StageAdditions(itemDataSo, additions, slots, staged))
+                    return Failure("Invalid item instance defaults");
+                foreach (KeyValuePair<int, InventorySlot> entry in staged)
+                    slots[entry.Key] = entry.Value;
 
                 result.Message = "Item added successfully";
                 PublishChanged(() =>
@@ -180,7 +187,7 @@ namespace UnscriptedEngine
             int firstSlot = -1;
             foreach (InventorySlot item in items)
             {
-                if (item == null) return Failure("Batch contains a null entry");
+                if (item == null || item.InstanceId != null) return Failure("Batch grants require fresh item definitions");
                 if (IsSpawned && item.Item != null && ItemNetworkCatalog.Resolve(item.Item.NetworkId) != item.Item)
                     return Failure("Item is missing from the network catalog");
                 OperationResult result = PlanAddItem(item.Item, item.Quantity,
@@ -189,10 +196,9 @@ namespace UnscriptedEngine
                 if (total > int.MaxValue - item.Quantity) return Failure("Batch quantity exceeds supported total");
                 total += item.Quantity;
                 if (firstSlot < 0) firstSlot = result.SlotIndex;
+                if (!StageAdditions(item.Item, additions, staged, staged)) return Failure("Invalid item instance defaults");
                 foreach (KeyValuePair<int, int> addition in additions)
                 {
-                    int existing = staged.TryGetValue(addition.Key, out InventorySlot current) ? current.Quantity : 0;
-                    staged[addition.Key] = new InventorySlot(item.Item, existing + addition.Value);
                     notifications.Add(new EB_InventoryAddedItem
                     {
                         Inventory = this, ItemAdded = item.Item, SlotIndex = addition.Key, Quantity = addition.Value
@@ -218,7 +224,7 @@ namespace UnscriptedEngine
             Dictionary<int, InventorySlot> staged = new Dictionary<int, InventorySlot>(slots);
             foreach (InventorySlot cost in costs)
             {
-                if (cost == null || cost.Item == null || cost.Quantity <= 0) return Failure("Invalid exchange cost");
+                if (cost == null || cost.InstanceId != null || cost.Item == null || cost.Quantity <= 0) return Failure("Invalid exchange cost");
                 if (IsSpawned && ItemNetworkCatalog.Resolve(cost.Item.NetworkId) != cost.Item)
                     return Failure("Cost item is missing from the network catalog");
                 int remaining = cost.Quantity;
@@ -238,7 +244,7 @@ namespace UnscriptedEngine
             int firstSlot = -1;
             foreach (InventorySlot reward in rewards)
             {
-                if (reward == null || reward.Item == null || reward.Quantity <= 0) return Failure("Invalid exchange reward");
+                if (reward == null || reward.InstanceId != null || reward.Item == null || reward.Quantity <= 0) return Failure("Invalid exchange reward");
                 if (IsSpawned && ItemNetworkCatalog.Resolve(reward.Item.NetworkId) != reward.Item)
                     return Failure("Reward item is missing from the network catalog");
                 if (totalRewards > int.MaxValue - reward.Quantity) return Failure("Reward quantity exceeds supported total");
@@ -247,10 +253,9 @@ namespace UnscriptedEngine
                 if (!result.Success) return result;
                 totalRewards += reward.Quantity;
                 if (firstSlot < 0) firstSlot = result.SlotIndex;
+                if (!StageAdditions(reward.Item, additions, staged, staged)) return Failure("Invalid item instance defaults");
                 foreach (KeyValuePair<int, int> addition in additions)
                 {
-                    int existing = staged.TryGetValue(addition.Key, out InventorySlot slot) ? slot.Quantity : 0;
-                    staged[addition.Key] = new InventorySlot(reward.Item, existing + addition.Value);
                     notifications.Add(new EB_InventoryAddedItem
                     {
                         Inventory = this, ItemAdded = reward.Item, SlotIndex = addition.Key, Quantity = addition.Value
@@ -265,6 +270,21 @@ namespace UnscriptedEngine
                 foreach (EB_InventoryAddedItem notification in notifications) EventBus.PublishNotification(notification);
             });
             return Success(firstSlot, totalRewards, "Items exchanged successfully");
+        }
+
+        private static bool StageAdditions(ItemDataSO item, List<KeyValuePair<int, int>> additions,
+            IReadOnlyDictionary<int, InventorySlot> existing, Dictionary<int, InventorySlot> staged)
+        {
+            try
+            {
+                foreach (KeyValuePair<int, int> addition in additions)
+                {
+                    int quantity = existing.TryGetValue(addition.Key, out InventorySlot slot) ? slot.Quantity : 0;
+                    staged[addition.Key] = InventorySlot.Create(item, quantity + addition.Value);
+                }
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
         }
 
         private OperationResult PlanAddItem(ItemDataSO item, int quantity,
@@ -356,7 +376,7 @@ namespace UnscriptedEngine
             try
             {
                 instance = Instantiate(prefab, position, rotation);
-                instance.Initialize(item, quantity);
+                instance.InitializeDrop(slots[slotIndex], quantity);
                 if (manager != null && manager.IsListening)
                 {
                     instance.NetworkObject.Spawn();
@@ -422,7 +442,7 @@ namespace UnscriptedEngine
             if (destination == this && sourceSlotIndex == targetSlotIndex) return Failure("Source and target are identical");
             InventorySlot source = slots[sourceSlotIndex];
             destination.slots.TryGetValue(targetSlotIndex, out InventorySlot target);
-            bool swap = target != null && target.Item != source.Item;
+            bool swap = target != null && (target.Item != source.Item || source.InstanceId != null || target.InstanceId != null);
             if (swap && quantity != source.Quantity) return Failure("Only whole stacks can be swapped");
             int resultingQuantity = quantity + (target != null && !swap ? target.Quantity : 0);
             if (resultingQuantity > GetStackCapacity(source.Item)) return Failure("Target stack capacity exceeded");
@@ -432,7 +452,7 @@ namespace UnscriptedEngine
             if (swap && IsForceSingular(target.Item) && ContainsOtherSlot(target.Item, sourceSlotIndex,
                 destination == this ? targetSlotIndex : -1)) return Failure("Swap violates singular item rule");
 
-            destination.slots[targetSlotIndex] = new InventorySlot(source.Item, resultingQuantity);
+            destination.slots[targetSlotIndex] = source.InstanceId != null ? source : new InventorySlot(source.Item, resultingQuantity);
             if (swap) slots[sourceSlotIndex] = target;
             else if (quantity == source.Quantity) slots.Remove(sourceSlotIndex);
             else slots[sourceSlotIndex] = new InventorySlot(source.Item, source.Quantity - quantity);
@@ -474,15 +494,16 @@ namespace UnscriptedEngine
             return Success(slotIndex, quantity, "Operation can be performed");
         }
 
-        private static int GetStackCapacity(ItemDataSO item)
+        internal static int GetStackCapacity(ItemDataSO item)
         {
+            if (ItemInstanceState.Find(item) != null) return 1;
             if (item.fragments != null)
                 foreach (var fragment in item.fragments)
                     if (fragment is UItemFragStack stack) return Math.Max(1, stack.StackSize);
             return 1;
         }
 
-        private static bool IsForceSingular(ItemDataSO item)
+        internal static bool IsForceSingular(ItemDataSO item)
         {
             return item.fragments != null
                 && item.fragments.Exists(fragment => fragment is UItemFragForceSingular);

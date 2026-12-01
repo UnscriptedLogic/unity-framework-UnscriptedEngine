@@ -13,6 +13,10 @@ namespace UnscriptedEngine.UI.Dialogue
         [Tooltip("Conversation started by Play().")]
         private DialogueDefinition conversation;
         [SerializeField]
+        [Tooltip("Optional asset-free line for the first speaker when no conversation is assigned.")]
+        private string inlineLine;
+        private DialogueDefinition inlineConversation;
+        [SerializeField]
         [Tooltip("Screen or world presenter exclusively owned by this runner while playing.")]
         private DialoguePresenter presenter;
         [SerializeField]
@@ -61,6 +65,11 @@ namespace UnscriptedEngine.UI.Dialogue
             automaticAdvance = timed;
         }
 
+        private void OnDestroy()
+        {
+            if (inlineConversation != null) Destroy(inlineConversation);
+        }
+
         public void Play() => TryPlay();
 
         /// <summary>Wire the interactable's local completion event with source to this method.</summary>
@@ -76,6 +85,8 @@ namespace UnscriptedEngine.UI.Dialogue
 
         public bool TryPlay()
         {
+            if (conversation == null && !string.IsNullOrWhiteSpace(inlineLine) && participants.Length > 0 && participants[0] != null)
+                conversation = inlineConversation = DialogueDefinition.CreateRuntime(new DialogueLine(participants[0].SpeakerId, inlineLine));
             if (!isActiveAndEnabled || stopping || IsRunning) return false;
             if (!ValidateSetup(out string error)) { Debug.LogWarning(error, this); return false; }
             if (!presenter.TryAcquire(this)) return false;

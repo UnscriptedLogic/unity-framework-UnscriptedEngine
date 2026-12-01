@@ -15,8 +15,10 @@ namespace UnscriptedEngine
         }
 
         public bool IsReady => navigation != null && navigation.isActiveAndEnabled
-            && movement != null && movement.isActiveAndEnabled && movement.HasBegunPlay
-            && movement.IsSpawned && movement.IsServer && movement.IsOwner && !movement.IsFlying;
+            && movement != null && movement.isActiveAndEnabled && !movement.IsFlying
+            && (movement.IsSpawned ? movement.HasBegunPlay && movement.IsServer && movement.IsOwner
+                : navigation.AllowOfflineNavigation && (Unity.Netcode.NetworkManager.Singleton == null
+                    || !Unity.Netcode.NetworkManager.Singleton.IsListening));
         public Vector3 Position => movement != null ? movement.SimulationPosition : Vector3.zero;
         public NavMeshMovementComponent.NavigationStatus Status => navigation != null
             ? navigation.Status : NavMeshMovementComponent.NavigationStatus.Failed;
@@ -39,7 +41,8 @@ namespace UnscriptedEngine
         public void Stop()
         {
             if (navigation != null) navigation.Stop();
-            if (movement != null && movement.IsSpawned && movement.IsServer && movement.IsOwner)
+            if (movement != null && (movement.IsSpawned ? movement.IsServer && movement.IsOwner
+                : navigation != null && navigation.AllowOfflineNavigation))
             {
                 movement.SetMovementInput(Vector2.zero);
                 movement.SetVerticalMovementInput(0f);

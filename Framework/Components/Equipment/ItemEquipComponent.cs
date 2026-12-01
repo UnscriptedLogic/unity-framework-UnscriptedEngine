@@ -609,6 +609,7 @@ public class ItemEquipComponent : UObjectComponent
         UItemFragEquip fragment = item != null ? FindEquipFragment(item) : null;
         GameObject visualPrefab = fragment?.GetVisualPrefab(mirrorHeldPose);
         if (item != null && item == heldItem && heldSlotIndex == SelectedSlotIndex
+            && heldInstanceId == GetSelectedInstanceId()
             && (heldVisual != null || visualPrefab == null)) return;
         ClearHeldVisual();
         if (!IsSpawned || IsServer)
@@ -624,6 +625,7 @@ public class ItemEquipComponent : UObjectComponent
             fragment.ApplyVisualPose(heldVisual.transform, mirrorHeldPose);
         }
         heldItem = item;
+        heldInstanceId = GetSelectedInstanceId();
         heldItemId = new FixedString64Bytes(item.NetworkId ?? string.Empty);
         heldSlotIndex = SelectedSlotIndex;
         try
@@ -645,6 +647,12 @@ public class ItemEquipComponent : UObjectComponent
         }
         if (debug) Log($"Equipped {item.name} from slot {heldSlotIndex}.");
     }
+
+    private string heldInstanceId;
+
+    private string GetSelectedInstanceId() =>
+        inventory?.Items != null && inventory.Items.TryGetValue(SelectedSlotIndex, out InventorySlot slot)
+            ? slot.InstanceId : null;
 
     private ItemDataSO GetSelectedItem() => GetItemInSlot(SelectedSlotIndex);
 
@@ -699,6 +707,7 @@ public class ItemEquipComponent : UObjectComponent
         heldBehaviour = null;
         heldVisual = null;
         heldItem = null;
+        heldInstanceId = null;
         heldItemId = default;
         heldSlotIndex = -1;
         if (behaviour != null)

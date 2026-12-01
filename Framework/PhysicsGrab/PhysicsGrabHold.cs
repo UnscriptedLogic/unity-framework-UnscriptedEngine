@@ -10,7 +10,7 @@ namespace UnscriptedEngine.PhysicsGrab
     /// </summary>
     public sealed class PhysicsGrabHold
     {
-        private static readonly HashSet<Rigidbody> heldBodies = new HashSet<Rigidbody>();
+        private static readonly Dictionary<Rigidbody, PhysicsGrabHold> heldBodies = new Dictionary<Rigidbody, PhysicsGrabHold>();
 
         private Rigidbody body;
         private Vector3 localGrabPoint;
@@ -34,8 +34,12 @@ namespace UnscriptedEngine.PhysicsGrab
         /// <summary>True when any hold currently owns the body.</summary>
         public static bool IsHeld(Rigidbody target)
         {
-            heldBodies.RemoveWhere(held => held == null);
-            return target != null && heldBodies.Contains(target);
+            return target != null && heldBodies.ContainsKey(target);
+        }
+
+        public static void Release(Rigidbody target)
+        {
+            if (target != null && heldBodies.TryGetValue(target, out PhysicsGrabHold hold)) hold.End();
         }
 
         public static Vector3 ToBodySpace(Rigidbody target, Vector3 worldPoint) =>
@@ -50,7 +54,7 @@ namespace UnscriptedEngine.PhysicsGrab
         {
             if (body != null || target == null || IsHeld(target) || !IsFinite(bodySpaceGrabPoint) || !SetView(origin, forward)) return false;
             body = target;
-            heldBodies.Add(body);
+            heldBodies.Add(body, this);
             localGrabPoint = bodySpaceGrabPoint;
             distance = holdDistance;
             yawOffset = Quaternion.Inverse(viewYaw) * body.rotation;
@@ -103,6 +107,7 @@ namespace UnscriptedEngine.PhysicsGrab
                 body.WakeUp();
                 heldBodies.Remove(body);
             }
+            if (!ReferenceEquals(body, null)) heldBodies.Remove(body);
             body = null;
         }
 

@@ -19,7 +19,11 @@ namespace UnscriptedEngine
 
         public NavigationStatus Status { get; private set; }
         public bool HasRequest => Status == NavigationStatus.Moving;
-        private bool CanNavigate => movement != null && movement.IsSpawned && movement.IsServer && movement.IsOwner;
+        public bool AllowOfflineNavigation { get; set; }
+
+        private bool CanNavigate => movement != null && (movement.IsSpawned
+            ? movement.IsServer && movement.IsOwner
+            : AllowOfflineNavigation && (Unity.Netcode.NetworkManager.Singleton == null || !Unity.Netcode.NetworkManager.Singleton.IsListening));
 
         private void Awake()
         {

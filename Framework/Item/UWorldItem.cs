@@ -16,6 +16,8 @@ namespace UnscriptedEngine.Item
 
         private UInteractableComponent interaction;
         private bool collecting;
+        private InventorySlot carriedInstance;
+        internal string CarriedInstanceId => carriedInstance?.InstanceId;
         private readonly NetworkVariable<FixedString64Bytes> replicatedItemId = new();
         private readonly NetworkVariable<int> replicatedQuantity = new(1);
 
@@ -59,10 +61,17 @@ namespace UnscriptedEngine.Item
             if (IsSpawned || collecting) throw new System.InvalidOperationException("Cannot initialize an active pickup.");
             if (item == null) throw new System.ArgumentNullException(nameof(item));
             if (amount < 1) throw new System.ArgumentOutOfRangeException(nameof(amount));
+            carriedInstance = null;
             itemData = item;
             quantity = amount;
             replicatedItemId.Reset(item.NetworkId ?? "");
             replicatedQuantity.Reset(amount);
+        }
+
+        internal void InitializeDrop(InventorySlot slot, int amount)
+        {
+            Initialize(slot.Item, amount);
+            if (slot.InstanceId != null) carriedInstance = slot;
         }
 
         protected override void OnEnable()
@@ -107,9 +116,10 @@ namespace UnscriptedEngine.Item
             if (inventory == null) return false;
             collecting = true;
             bool added = false;
-            try { added = inventory.TryAddItem(itemData, quantity).Success; }
+            try { added = inventory.TryAcceptPickup(carriedInstance ?? new InventorySlot(itemData, quantity)); }
             finally { if (!added) collecting = false; }
             if (!added) return false;
+            carriedInstance = null;
             // Consume the world object only after the complete quantity was accepted.
             if (IsSpawned) NetworkObject.Despawn(true);
             else

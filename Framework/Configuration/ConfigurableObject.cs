@@ -47,8 +47,13 @@ namespace UnscriptedEngine.Configuration
             byId = fields.ToDictionary(field => field.Definition.Id, StringComparer.Ordinal);
         }
 
-        public bool InRange(Transform observer, float range) => observer != null && range > 0f
-            && (observer.position - transform.position).sqrMagnitude <= range * range;
+        public bool InRange(Transform observer, float range)
+        {
+            if (observer == null || range <= 0f) return false;
+            IConfigurationRange bounds = GetComponent<IConfigurationRange>();
+            return bounds != null ? bounds.IsWithinConfigurationRange(observer.position, range)
+                : (observer.position - transform.position).sqrMagnitude <= range * range;
+        }
 
         /// <summary>Find the nearest inspectable surface. Unmarked triggers are transparent; solid geometry blocks inspection.</summary>
         public static ConfigurableObject RaycastTarget(Ray ray, float range, Transform ignoredHierarchy = null)
@@ -139,5 +144,10 @@ namespace UnscriptedEngine.Configuration
             { serializer.SerializeValue(ref Id); serializer.SerializeValue(ref Json); }
             public bool Equals(ConfigurationValue other) => Id.Equals(other.Id) && Json.Equals(other.Json);
         }
+    }
+
+    public interface IConfigurationRange
+    {
+        bool IsWithinConfigurationRange(Vector3 observer, float range);
     }
 }

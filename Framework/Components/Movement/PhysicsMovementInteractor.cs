@@ -29,6 +29,9 @@ namespace UnscriptedEngine
 
         private readonly HashSet<Rigidbody> pushedBodies = new HashSet<Rigidbody>();
         private Rigidbody sourceBody;
+        private CharacterController controller;
+        private Collider[] localContacts;
+        private int cosmeticMask;
         private CharacterMovementComponent characterMovement;
         private Vector3 previousPosition;
         private Vector3 sampledVelocity;
@@ -39,6 +42,8 @@ namespace UnscriptedEngine
             base.Awake();
 
             sourceBody = GetComponent<Rigidbody>();
+            controller = GetComponent<CharacterController>();
+            cosmeticMask = LayerMask.GetMask("CosmeticCorpse");
             characterMovement = GetComponent<CharacterMovementComponent>();
         }
 
@@ -61,6 +66,29 @@ namespace UnscriptedEngine
                 : Vector3.zero;
 
             previousPosition = currentPosition;
+        }
+
+        private void FixedUpdate()
+        {
+            if (cosmeticMask == 0 || controller == null || !controller.enabled || characterMovement == null) return;
+            Unity.Netcode.NetworkManager manager = Unity.Netcode.NetworkManager.Singleton;
+            if (manager != null && manager.IsListening && !characterMovement.IsOwner) return;
+            Vector3 velocity = characterMovement.Velocity;
+            if (velocity.sqrMagnitude < minimumMovementSpeed * minimumMovementSpeed) return;
+
+            Bounds bounds = controller.bounds;
+            float radius = Mathf.Max(bounds.extents.x, bounds.extents.z);
+            Vector3 axis = Vector3.up * Mathf.Max(0f, bounds.extents.y - radius);
+            localContacts ??= new Collider[16];
+            int count = Physics.OverlapCapsuleNonAlloc(bounds.center - axis, bounds.center + axis,
+                radius + 0.08f, localContacts, cosmeticMask, QueryTriggerInteraction.Ignore);
+            for (int index = 0; index < count; index++)
+            {
+                Collider target = localContacts[index];
+                Vector3 point = target.ClosestPoint(bounds.center);
+                Vector3 normal = Vector3.ProjectOnPlane(bounds.center - target.bounds.center, Vector3.up).normalized;
+                TryPushBody(target, point, normal, velocity, localCosmetic: true);
+            }
         }
 
         private void OnControllerColliderHit(ControllerColliderHit hit)
@@ -134,9 +162,9 @@ namespace UnscriptedEngine
             pushedBodies.Clear();
         }
 
-        private void TryPushBody(Collider targetCollider, Vector3 point, Vector3 normal, Vector3 movementVelocity)
+        private void TryPushBody(Collider targetCollider, Vector3 point, Vector3 normal, Vector3 movementVelocity, bool localCosmetic = false)
         {
-            if (!CanApplyPhysics())
+            if (!localCosmetic && !CanApplyPhysics())
                 return;
 
             Rigidbody targetBody = targetCollider.attachedRigidbody;

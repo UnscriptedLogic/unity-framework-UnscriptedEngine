@@ -410,6 +410,17 @@ namespace UnscriptedEngine
             stateBuffer = null;
         }
 
+        /// <summary>Steps a motor explicitly owned by an offline controller.</summary>
+        public void StepOffline(float deltaTime)
+        {
+            Unity.Netcode.NetworkManager manager = Unity.Netcode.NetworkManager.Singleton;
+            if (IsSpawned || !isActiveAndEnabled || (manager != null && manager.IsListening)) return;
+            CharacterMoveInput input = CreateMoveInput();
+            input.DeltaTime = deltaTime;
+            SimulateMove(input);
+            jumpQueued = false;
+        }
+
         protected override void FixedTick(float fixedDeltaTime)
         {
             if (!IsSpawned || IsPositionHeld)

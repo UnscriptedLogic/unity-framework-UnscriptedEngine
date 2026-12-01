@@ -77,11 +77,12 @@ namespace UnscriptedEngine.UI.Editor
             string problem = GetTargetProblem(pawn, anchor);
             if (problem != null) throw new ArgumentException(problem, nameof(pawn));
             if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Greeting text is required.", nameof(text));
+            bool inline = assetPath == null;
             string normalizedPath = string.IsNullOrEmpty(assetPath) ? string.Empty : assetPath.Replace('\\', '/');
-            if (!normalizedPath.StartsWith("Assets/", StringComparison.Ordinal) || normalizedPath.Contains("..") ||
+            if (!inline && (!normalizedPath.StartsWith("Assets/", StringComparison.Ordinal) || normalizedPath.Contains("..") ||
                 !normalizedPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) ||
                 !AssetDatabase.IsValidFolder(Path.GetDirectoryName(normalizedPath)?.Replace('\\', '/')) ||
-                File.Exists(normalizedPath))
+                File.Exists(normalizedPath)))
                 throw new ArgumentException("Choose an unused .asset path inside an existing Assets folder.", nameof(assetPath));
 
             Undo.IncrementCurrentGroup();
@@ -120,9 +121,12 @@ namespace UnscriptedEngine.UI.Editor
                 speakerSettings.FindProperty("headAnchor").objectReferenceValue = anchor;
                 speakerSettings.ApplyModifiedProperties();
 
-                definition = DialogueDefinition.CreateRuntime(new DialogueLine(speaker.SpeakerId, text));
-                AssetDatabase.CreateAsset(definition, normalizedPath);
-                assetCreated = true;
+                if (!inline)
+                {
+                    definition = DialogueDefinition.CreateRuntime(new DialogueLine(speaker.SpeakerId, text));
+                    AssetDatabase.CreateAsset(definition, normalizedPath);
+                    assetCreated = true;
+                }
                 GameObject bubble = CreateObject("Overhead Speech Bubble", pawn.transform, typeof(RectTransform), typeof(Canvas));
                 Canvas canvas = bubble.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
@@ -154,6 +158,12 @@ namespace UnscriptedEngine.UI.Editor
                 GameObject runnerObject = CreateObject("Speech Runner", pawn.transform);
                 DialogueRunner runner = Undo.AddComponent<DialogueRunner>(runnerObject);
                 runner.Configure(definition, presenter, new DialogueSpeaker[] { speaker }, timed: true);
+                if (inline)
+                {
+                    SerializedObject runnerSettings = new SerializedObject(runner);
+                    runnerSettings.FindProperty("inlineLine").stringValue = text;
+                    runnerSettings.ApplyModifiedProperties();
+                }
                 UInteractableComponent interaction = pawn.GetComponent<UInteractableComponent>();
                 if (interaction == null) interaction = Undo.AddComponent<UInteractableComponent>(pawn);
                 SpeechBubbleInteraction speech = Undo.AddComponent<SpeechBubbleInteraction>(pawn);
