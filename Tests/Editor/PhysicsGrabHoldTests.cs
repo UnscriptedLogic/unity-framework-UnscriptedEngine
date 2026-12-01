@@ -107,6 +107,19 @@ namespace UnscriptedEngine.Tests
         }
 
         [Test]
+        public void FreezingHeldBodyPreservesItsCurrentRotation()
+        {
+            Assert.IsTrue(hold.Begin(body, Vector3.zero, 5f, ViewOrigin, Vector3.forward));
+            Quaternion frozenRotation = Quaternion.Euler(25f, 40f, 15f);
+            body.rotation = frozenRotation;
+            Assert.IsTrue(PhysicsGrabToggles.Apply(body, PhysicsGrabToggle.Kinematic));
+            Simulate(1);
+            hold.End();
+            physics.Simulate(Step);
+            Assert.That(Quaternion.Angle(body.rotation, frozenRotation), Is.LessThan(.01f));
+        }
+
+        [Test]
         public void HeldBodyTurnsWithViewYaw()
         {
             hold.Begin(body, Vector3.zero, 5f, ViewOrigin, Vector3.forward);

@@ -33,7 +33,7 @@ public sealed class PlayerActionInputEvent : PlayerInputEvent
     public PlayerActionInputEvent(UController controller, string actionMap, string actionName,
         Guid actionId, PlayerInputPhase phase, object value, bool isPressed,
         bool isPointerDelta, bool isGameplayBlocked, bool isSynthetic = false,
-        string sourceActionMap = null, string sourceActionName = null) : base(controller)
+        string sourceActionMap = null, string sourceActionName = null, string sourceControlPath = null) : base(controller)
     {
         ActionMap = actionMap ?? string.Empty;
         ActionName = actionName ?? string.Empty;
@@ -46,6 +46,7 @@ public sealed class PlayerActionInputEvent : PlayerInputEvent
         IsSynthetic = isSynthetic;
         SourceActionMap = sourceActionMap ?? ActionMap;
         SourceActionName = sourceActionName ?? ActionName;
+        SourceControlPath = sourceControlPath;
     }
 
     public string ActionMap { get; }
@@ -60,6 +61,7 @@ public sealed class PlayerActionInputEvent : PlayerInputEvent
     public bool IsSynthetic { get; }
     public string SourceActionMap { get; }
     public string SourceActionName { get; }
+    public string SourceControlPath { get; }
     public bool IsPerformed => Phase == PlayerInputPhase.Performed;
     public bool IsActionCanceled => Phase == PlayerInputPhase.Canceled;
     public bool IsPerformedOrCanceled => IsPerformed || IsActionCanceled;

@@ -33,12 +33,13 @@ public class ItemEquipComponent : UObjectComponent
     private bool observingInventory;
     private GameObject heldVisual;
     private ItemDataSO heldItem;
+    private FixedString64Bytes heldItemId;
     private ItemBehaviour heldBehaviour;
     private int heldSlotIndex = -1;
     private bool refreshing;
     private bool clearing;
     private readonly NetworkVariable<int> selectedSlot = new(-1);
-    private readonly NetworkVariable<BehaviourSnapshot> behaviourState = new();
+    private readonly NetworkVariable<BehaviourSnapshot> behaviourState = new(new BehaviourSnapshot());
     private readonly NetworkVariable<EquipAnchorPose> replicatedAnchor = new(default,
         NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
     private Transform proxyAnchor;
@@ -48,23 +49,75 @@ public class ItemEquipComponent : UObjectComponent
     private uint previousSelectionSession;
     private readonly System.Collections.Generic.Queue<(string Action, bool Pressed)> queuedUse = new();
 
-    public struct BehaviourSnapshot : INetworkSerializable, System.IEquatable<BehaviourSnapshot>
+    public sealed class BehaviourSnapshot : INetworkSerializable, System.IEquatable<BehaviourSnapshot>
     {
         public int Slot;
         public uint Session;
         public FixedString64Bytes ItemId;
-        public FixedString4096Bytes State;
+        public string State = string.Empty;
+        public FixedList32Bytes<uint> CompactState;
+
+        static BehaviourSnapshot()
+        {
+            UserNetworkVariableSerialization<BehaviourSnapshot>.DuplicateValue = CopySnapshot;
+        }
+
+        private static void CopySnapshot(in BehaviourSnapshot source, ref BehaviourSnapshot destination)
+        {
+            if (source == null)
+            {
+                destination = null;
+                return;
+            }
+
+            destination ??= new BehaviourSnapshot();
+            destination.Slot = source.Slot;
+            destination.Session = source.Session;
+            destination.ItemId = source.ItemId;
+            destination.State = source.State;
+            destination.CompactState = source.CompactState;
+        }
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Slot);
             serializer.SerializeValue(ref Session);
             serializer.SerializeValue(ref ItemId);
-            serializer.SerializeValue(ref State);
+            byte wordCount = (byte)CompactState.Length;
+            serializer.SerializeValue(ref wordCount);
+            if (wordCount == 0)
+            {
+                if (serializer.IsReader) CompactState.Clear();
+                SerializeTextState(serializer);
+                return;
+            }
+
+            if (serializer.IsReader)
+            {
+                if (wordCount > CompactState.Capacity)
+                    throw new System.OverflowException("Item snapshot exceeds the compact state capacity.");
+                State = string.Empty;
+                CompactState.Length = wordCount;
+            }
+
+            for (int index = 0; index < wordCount; index++)
+            {
+                uint word = serializer.IsReader ? 0u : CompactState[index];
+                serializer.SerializeValue(ref word);
+                if (serializer.IsReader) CompactState[index] = word;
+            }
         }
 
-        public bool Equals(BehaviourSnapshot other) => Slot == other.Slot && Session == other.Session
-            && ItemId.Equals(other.ItemId) && State.Equals(other.State);
+        private void SerializeTextState<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            FixedString4096Bytes text = serializer.IsReader ? default : new FixedString4096Bytes(State);
+            serializer.SerializeValue(ref text);
+            if (serializer.IsReader) State = text.Length == 0 ? string.Empty : text.ToString();
+        }
+
+        public bool Equals(BehaviourSnapshot other) => other != null && Slot == other.Slot && Session == other.Session
+            && ItemId.Equals(other.ItemId) && CompactState.Equals(other.CompactState)
+            && (CompactState.Length != 0 || string.Equals(State, other.State, System.StringComparison.Ordinal));
     }
 
     public struct EquipAnchorPose : INetworkSerializable, System.IEquatable<EquipAnchorPose>
@@ -234,7 +287,7 @@ public class ItemEquipComponent : UObjectComponent
         {
             if (IsUseSessionReady())
             {
-                RequestUseRpc(heldSlotIndex, heldItem.NetworkId, behaviourState.Value.Session, action, pressed, false);
+                RequestUseRpc(heldSlotIndex, heldItemId, behaviourState.Value.Session, action, pressed, false);
                 networkUsePending = true;
             }
             else if (queuedUse.Count < 16) queuedUse.Enqueue((action, pressed));
@@ -261,7 +314,7 @@ public class ItemEquipComponent : UObjectComponent
         {
             if (!IsOwner) return;
             if (networkUsePending && heldBehaviour?.ReplicatesState == true && MatchesHeldItem(behaviourState.Value))
-                RequestUseRpc(heldSlotIndex, heldItem.NetworkId, behaviourState.Value.Session, default, false, true);
+                RequestUseRpc(heldSlotIndex, heldItemId, behaviourState.Value.Session, default, false, true);
         }
         networkUsePending = false;
         heldBehaviour?.CancelUse();
@@ -275,7 +328,7 @@ public class ItemEquipComponent : UObjectComponent
         if (rpc.Receive.SenderClientId != OwnerClientId || !isActiveAndEnabled || !CanTick
             || refreshing || clearing || heldBehaviour?.ReplicatesState != true
             || slot != heldSlotIndex || slot != SelectedSlotIndex || session != equipmentSession
-            || heldItem == null || heldItem.NetworkId != expectedItem.ToString() || GetSelectedItem() != heldItem
+            || heldItem == null || !heldItemId.Equals(expectedItem) || GetSelectedItem() != heldItem
             || inventory is not UInventoryComponent source || !source.IsSpawned
             || source.OwnerClientId != rpc.Receive.SenderClientId) return;
         if (cancel) heldBehaviour.CancelUse();
@@ -289,7 +342,7 @@ public class ItemEquipComponent : UObjectComponent
     }
 
     private bool MatchesHeldItem(BehaviourSnapshot state) => state.Session != 0 && heldItem != null
-        && state.Slot == heldSlotIndex && state.ItemId.ToString() == heldItem.NetworkId;
+        && state.Slot == heldSlotIndex && state.ItemId.Equals(heldItemId);
 
     private bool IsUseSessionReady() => MatchesHeldItem(behaviourState.Value)
         && (!awaitingSelection || behaviourState.Value.Session != previousSelectionSession);
@@ -297,25 +350,38 @@ public class ItemEquipComponent : UObjectComponent
     private void PublishBehaviourState()
     {
         if (!IsSpawned || !IsServer) return;
-        behaviourState.Value = new BehaviourSnapshot
+        BehaviourSnapshot snapshot = behaviourState.Value;
+        string textState = string.Empty;
+        FixedList32Bytes<uint> compactState = default;
+        if (heldBehaviour?.ReplicatesState == true)
         {
-            Slot = heldSlotIndex,
-            Session = equipmentSession,
-            ItemId = heldItem != null ? heldItem.NetworkId : string.Empty,
-            State = heldBehaviour?.ReplicatesState == true ? heldBehaviour.CaptureState() : string.Empty
-        };
+            if (heldBehaviour is ICompactItemState compact) compactState = compact.CaptureCompactState();
+            else textState = heldBehaviour.CaptureState() ?? string.Empty;
+        }
+
+        if (textState.Length != 0 && !string.Equals(textState, snapshot.State, System.StringComparison.Ordinal)
+            && System.Text.Encoding.UTF8.GetByteCount(textState) > FixedString4096Bytes.UTF8MaxLengthInBytes)
+            throw new System.ArgumentException("Item text snapshot exceeds the UTF-8 capacity.");
+
+        snapshot.Slot = heldSlotIndex;
+        snapshot.Session = equipmentSession;
+        snapshot.ItemId = heldItemId;
+        snapshot.State = textState;
+        snapshot.CompactState = compactState;
+        behaviourState.CheckDirtyState(forceCheck: true);
     }
 
     private void ApplyBehaviourState(BehaviourSnapshot previous, BehaviourSnapshot current)
     {
         if (IsServer || heldBehaviour?.ReplicatesState != true || !IsUseSessionReady()) return;
-        heldBehaviour.ApplyState(current.State.ToString());
+        if (heldBehaviour is ICompactItemState compact) compact.ApplyCompactState(current.CompactState);
+        else heldBehaviour.ApplyState(current.State);
         awaitingSelection = false;
         if (!IsOwner || !CanTick) return;
         while (queuedUse.Count > 0)
         {
             var input = queuedUse.Dequeue();
-            RequestUseRpc(heldSlotIndex, heldItem.NetworkId, current.Session, input.Action, input.Pressed, false);
+            RequestUseRpc(heldSlotIndex, heldItemId, current.Session, input.Action, input.Pressed, false);
             networkUsePending = true;
         }
     }
@@ -474,7 +540,7 @@ public class ItemEquipComponent : UObjectComponent
     {
         if (slotIndex < (AllowsEmptySelection ? -1 : 0) || slotIndex >= VisibleSlotCount) return false;
         if (slotIndex == -1) return true;
-        if (hands == null) return false;
+        if (hands == null || (startEmpty && GetItemInSlot(slotIndex) == null)) return false;
         foreach (ItemEquipComponent hand in hands)
             if (hand != this && hand.Inventory == Inventory && hand.SelectedSlotIndex == slotIndex)
                 return false;
@@ -502,11 +568,7 @@ public class ItemEquipComponent : UObjectComponent
             previousSelectionSession = behaviourState.Value.Session;
         }
         SelectedSlotIndex = slotIndex;
-        if (IsSpawned)
-        {
-            if (IsServer) selectedSlot.Value = slotIndex;
-            else SelectSlotRpc(slotIndex);
-        }
+        if (IsSpawned && !IsServer) SelectSlotRpc(slotIndex);
         RefreshHeldItem();
         return true;
     }
@@ -540,8 +602,10 @@ public class ItemEquipComponent : UObjectComponent
         if (debug) Log($"Refreshing held item; selected slot {SelectedSlotIndex}, available slots {slotCount}.");
         SelectedSlotIndex = slotCount == 0 || (AllowsEmptySelection && (SelectedSlotIndex < 0 || SelectedSlotIndex >= slotCount))
             ? -1 : Mathf.Clamp(SelectedSlotIndex, 0, slotCount - 1);
-        if (IsSpawned && IsServer) selectedSlot.Value = SelectedSlotIndex;
         ItemDataSO item = GetSelectedItem();
+        // Clear the off hand when its slot empties so a later pickup cannot equip itself.
+        if (startEmpty && item == null && (!IsSpawned || IsServer)) SelectedSlotIndex = -1;
+        if (IsSpawned && IsServer) selectedSlot.Value = SelectedSlotIndex;
         UItemFragEquip fragment = item != null ? FindEquipFragment(item) : null;
         GameObject visualPrefab = fragment?.GetVisualPrefab(mirrorHeldPose);
         if (item != null && item == heldItem && heldSlotIndex == SelectedSlotIndex
@@ -560,6 +624,7 @@ public class ItemEquipComponent : UObjectComponent
             fragment.ApplyVisualPose(heldVisual.transform, mirrorHeldPose);
         }
         heldItem = item;
+        heldItemId = new FixedString64Bytes(item.NetworkId ?? string.Empty);
         heldSlotIndex = SelectedSlotIndex;
         try
         {
@@ -581,10 +646,12 @@ public class ItemEquipComponent : UObjectComponent
         if (debug) Log($"Equipped {item.name} from slot {heldSlotIndex}.");
     }
 
-    private ItemDataSO GetSelectedItem()
+    private ItemDataSO GetSelectedItem() => GetItemInSlot(SelectedSlotIndex);
+
+    private ItemDataSO GetItemInSlot(int slotIndex)
     {
-        if (SelectedSlotIndex < 0 || !IsInventoryAvailable() || inventory.Items == null) return null;
-        return inventory.Items.TryGetValue(SelectedSlotIndex, out InventorySlot slot)
+        if (slotIndex < 0 || !IsInventoryAvailable() || inventory.Items == null) return null;
+        return inventory.Items.TryGetValue(slotIndex, out InventorySlot slot)
             && slot != null && slot.Quantity > 0 ? slot.Item : null;
     }
 
@@ -632,6 +699,7 @@ public class ItemEquipComponent : UObjectComponent
         heldBehaviour = null;
         heldVisual = null;
         heldItem = null;
+        heldItemId = default;
         heldSlotIndex = -1;
         if (behaviour != null)
         {

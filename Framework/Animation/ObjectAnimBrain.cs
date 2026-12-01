@@ -15,6 +15,7 @@ namespace UnscriptedEngine
         [Min(0)] [SerializeField] private int cycles = 1;
         [SerializeField] private bool playOnEnable;
         [SerializeField] private bool useUnscaledTime;
+        [SerializeField] private ObjectTimeScale timeScale;
         [SerializeField] private UnityEvent completed = new UnityEvent();
         private readonly List<ObjectAnimComponent> active = new();
         private double elapsed;
@@ -27,6 +28,7 @@ namespace UnscriptedEngine
         public int Cycles { get => cycles; set => cycles = Mathf.Max(0, value); }
         public bool UseUnscaledTime { get => useUnscaledTime; set => useUnscaledTime = value; }
         public bool PlayOnEnable { get => playOnEnable; set => playOnEnable = value; }
+        public ObjectTimeScale TimeScale { get => timeScale; set => timeScale = value; }
         public UnityEvent Completed => completed;
 
         /// <summary>Replace the composition, restoring the previous pose first.</summary>
@@ -40,7 +42,7 @@ namespace UnscriptedEngine
         public void Play()
         {
             ResetPose();
-            if (!isActiveAndEnabled) return;
+            if (!isActiveAndEnabled || (timeScale != null && !timeScale.DrivesMotion)) return;
             var candidates = components != null && components.Length > 0 ? components : GetComponents<ObjectAnimComponent>();
             foreach (var component in candidates)
                 if (component != null && !active.Contains(component) && component.Capture(this)) active.Add(component);
@@ -97,7 +99,17 @@ namespace UnscriptedEngine
             UpdateManager.RegisterUpdate(this, Tick);
         }
 
-        private void Tick(float deltaTime) => Advance(useUnscaledTime ? Time.unscaledDeltaTime : deltaTime);
+        private void Tick(float deltaTime)
+        {
+            if (timeScale != null && !timeScale.DrivesMotion) { Stop(); return; }
+            float seconds = useUnscaledTime ? Time.unscaledDeltaTime : deltaTime;
+            if (timeScale != null)
+            {
+                seconds = timeScale.ScaleDelta(seconds);
+                if (seconds <= 0f) return;
+            }
+            Advance(seconds);
+        }
 
         /// <summary>Advance by seconds; also supports deterministic previews and tests.</summary>
         public void Advance(float seconds)

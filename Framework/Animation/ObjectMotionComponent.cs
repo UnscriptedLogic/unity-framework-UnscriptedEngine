@@ -16,6 +16,8 @@ namespace UnscriptedEngine
         public ObjectPointTraversal Traversal;
         public ObjectMotionCompletion Completion;
         [Min(0.0001f)] public float Speed = 1f;
+        [SerializeField] private ObjectTimeScale timeScale;
+        public ObjectTimeScale TimeScale { get => timeScale; set => timeScale = value; }
         [Tooltip("Offsets from the captured starting pose. Rotation uses degrees; scale uses additive local-scale offsets.")]
         public Vector3[] Points = { Vector3.one };
         public UnityEvent Completed = new UnityEvent();
@@ -37,7 +39,8 @@ namespace UnscriptedEngine
         public void Play()
         {
             Stop();
-            if (!isActiveAndEnabled || Points == null || Points.Length == 0) return;
+            if (!isActiveAndEnabled || (timeScale != null && !timeScale.DrivesMotion) ||
+                Points == null || Points.Length == 0) return;
             playingMode = MotionMode;
             playingCompletion = Completion;
             Body = GetComponent<Rigidbody>();
@@ -61,8 +64,8 @@ namespace UnscriptedEngine
             ApplyOffset(route[0], route[0], 1f, true);
             distance = SegmentDistance(route[0], route[1]);
             IsPlaying = true;
-            if (UsesPhysics) UpdateManager.RegisterFixedUpdate(this, Advance);
-            else UpdateManager.RegisterUpdate(this, Advance);
+            if (UsesPhysics) UpdateManager.RegisterFixedUpdate(this, Tick);
+            else UpdateManager.RegisterUpdate(this, Tick);
         }
 
         public void Stop()
@@ -80,6 +83,12 @@ namespace UnscriptedEngine
 
         /// <summary>Stop and use the current pose as the origin for subsequent playback.</summary>
         public void CaptureCurrentPose() { Stop(); CapturePose(); captured = true; }
+
+        private void Tick(float seconds)
+        {
+            if (timeScale != null && !timeScale.DrivesMotion) { Stop(); return; }
+            Advance(timeScale != null ? timeScale.ScaleDelta(seconds) : seconds);
+        }
 
         /// <summary>Deterministic clock. Do not call alongside automatic runtime ticking.</summary>
         public void Advance(float seconds)

@@ -20,6 +20,7 @@ namespace UnscriptedEngine.PhysicsGrab
         private Vector3 viewForward = Vector3.forward;
         private float distance;
         private bool restoreGravity;
+        private bool wasKinematic;
 
         public Rigidbody Body => body;
         public bool IsHolding => body != null;
@@ -53,6 +54,7 @@ namespace UnscriptedEngine.PhysicsGrab
             localGrabPoint = bodySpaceGrabPoint;
             distance = holdDistance;
             yawOffset = Quaternion.Inverse(viewYaw) * body.rotation;
+            wasKinematic = body.isKinematic;
             restoreGravity = body.useGravity;
             body.useGravity = false;
             body.WakeUp();
@@ -83,9 +85,12 @@ namespace UnscriptedEngine.PhysicsGrab
         public void Step(float deltaTime, PhysicsGrabSettings settings)
         {
             if (body == null || deltaTime <= 0f) return;
+            // The kinematic drive applies rotation directly, so start from the body's actual pose.
+            if (body.isKinematic && !wasKinematic) yawOffset = Quaternion.Inverse(viewYaw) * body.rotation;
+            wasKinematic = body.isKinematic;
             bool lockPosition = PhysicsGrabToggles.HasAll(body.constraints, RigidbodyConstraints.FreezePosition);
             bool lockRotation = PhysicsGrabToggles.HasAll(body.constraints, RigidbodyConstraints.FreezeRotation);
-            if (body.isKinematic) MoveKinematic(lockPosition, lockRotation);
+            if (wasKinematic) MoveKinematic(lockPosition, lockRotation);
             else DriveDynamic(settings, lockRotation);
         }
 

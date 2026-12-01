@@ -199,12 +199,21 @@ namespace UnscriptedEngine.Tests
                 yield return Wait(() => Total(clientInventory) == 2 && !client.SpawnManager.SpawnedObjects.ContainsKey(pickupId), "Client pickup transfer");
                 Assert.That(Total(serverInventory), Is.EqualTo(2));
                 Assert.That(WorldCount(server), Is.Zero);
-                Assert.That(serverInventory.TrySplitStack(0, 1).Success, Is.True);
-                yield return Wait(() => clientInventory.Items.Count == 2, "Split replication");
                 ItemEquipComponent serverOffHand = owner.GetComponents<ItemEquipComponent>()[1];
                 ItemEquipComponent clientOffHand = replica.GetComponents<ItemEquipComponent>()[1];
+                Assert.That(serverOffHand.SelectSlot(1), Is.False);
+                Assert.That(serverOffHand.SelectedSlotIndex, Is.EqualTo(-1), "An empty slot cannot reserve the off hand.");
+                Assert.That(serverInventory.TrySplitStack(0, 1).Success, Is.True);
+                yield return Wait(() => clientInventory.Items.Count == 2, "Split replication");
+                Assert.That(serverOffHand.SelectedSlotIndex, Is.EqualTo(-1), "Filling that slot must leave the off hand empty.");
                 Assert.That(clientOffHand.SelectedSlotIndex, Is.EqualTo(-1));
                 Assert.That(serverOffHand.SelectSlot(0), Is.False, "The main hand owns slot 0.");
+                Assert.That(serverOffHand.SelectSlot(1), Is.True);
+                Assert.That(serverInventory.TryRemoveItem(1).Success, Is.True);
+                Assert.That(serverOffHand.SelectedSlotIndex, Is.EqualTo(-1), "Removing the held item clears the off hand.");
+                Assert.That(serverInventory.TryAddItem(item).Success, Is.True);
+                Assert.That(serverInventory.TrySplitStack(0, 1).Success, Is.True);
+                Assert.That(serverOffHand.SelectedSlotIndex, Is.EqualTo(-1), "Refilling the vacated slot must leave the off hand empty.");
                 Assert.That(clientOffHand.SelectSlot(1), Is.True);
                 yield return Wait(() => clientOffHand.HeldNetworkSession != 0, "Off-hand session");
                 Assert.That(clientOffHand.Use("primary", true), Is.True);
@@ -268,7 +277,10 @@ namespace UnscriptedEngine.Tests
                 yield return Wait(() => PoseMatches(clientEquipment, observerEquipment) && PoseMatches(clientEquipment, serverEquipment),
                     "Moving beam follows owner hand relative to each proxy pawn");
                 Assert.That(observerEquipment.Use("primary", true), Is.False, "Observer cannot use another player's item.");
-                var stale = State(clientEquipment);
+                ItemEquipComponent.BehaviourSnapshot snapshot = State(clientEquipment);
+                int staleSlot = snapshot.Slot;
+                Unity.Collections.FixedString64Bytes staleItem = snapshot.ItemId;
+                uint staleSession = snapshot.Session;
                 Assert.That(clientEquipment.SelectSlot(1), Is.True);
                 yield return Wait(() => serverEquipment.HeldItem == null, "Unequip");
                 Assert.That(clientEquipment.SelectSlot(0), Is.True);
@@ -276,7 +288,7 @@ namespace UnscriptedEngine.Tests
                     "New equipment session");
                 Assert.That(IsOn(clientEquipment), Is.False, "Re-equipping starts a fresh session.");
                 typeof(ItemEquipComponent).GetMethod("RequestUseRpc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                    .Invoke(clientEquipment, new object[] { stale.Slot, stale.ItemId, stale.Session,
+                    .Invoke(clientEquipment, new object[] { staleSlot, staleItem, staleSession,
                         new Unity.Collections.FixedString64Bytes("primary"), true, false, default(RpcParams) });
                 // Wait for a subsequent valid request to pass the stale request on the same reliable channel.
                 Assert.That(clientEquipment.Use("primary", false), Is.True);

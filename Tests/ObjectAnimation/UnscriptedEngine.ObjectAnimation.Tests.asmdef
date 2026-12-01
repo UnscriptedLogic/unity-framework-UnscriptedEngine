@@ -1,6 +1,6 @@
 {
     "name": "UnscriptedEngine.ObjectAnimation.Tests",
-    "references": ["UnscriptedEngine", "UnityEngine.TestRunner"],
+    "references": ["UnscriptedEngine", "UnityEngine.TestRunner", "Unity.Netcode.Runtime"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],
     "autoReferenced": false,

@@ -19,8 +19,17 @@ namespace UnscriptedEngine.PhysicsGrab
             switch (toggle)
             {
                 case PhysicsGrabToggle.Kinematic:
-                    body.isKinematic = !body.isKinematic;
-                    if (!body.isKinematic) body.WakeUp();
+                    if (body.isKinematic)
+                    {
+                        body.isKinematic = false;
+                        body.WakeUp();
+                        return false;
+                    }
+                    Vector3 position = body.position;
+                    Quaternion rotation = body.rotation;
+                    body.isKinematic = true;
+                    body.position = position;
+                    body.rotation = rotation;
                     return body.isKinematic;
                 case PhysicsGrabToggle.LockPosition:
                     return FlipConstraint(body, RigidbodyConstraints.FreezePosition);

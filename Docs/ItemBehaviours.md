@@ -46,18 +46,20 @@ action. Core has no keyboard binding or Input System dependency.
 
 ## Replicated behaviour sessions
 
-Override `ReplicatesState => true`, `HandlesAction(string)`, `CaptureState()`, and
-`ApplyState(string)` to opt in. `HandlesAction` must be a side-effect-free check so
+Override `ReplicatesState => true` and `HandlesAction(string)` to opt in. `HandlesAction` must be a side-effect-free check so
 the owning client can consume input without executing gameplay. `Use` then executes
 only on the server. Existing behaviours default to local use for compatibility.
 
-`CaptureState` returns a compact string (up to 4093 UTF-8 bytes); JSON is suitable for
-structured state. The server captures after use, cancellation, refresh, and shared
-Tick, so changes from Tick/FixedTick also reach clients. Netcode sends changed
-snapshots. `ApplyState` updates presentation on clients, including late joiners.
+Use `CaptureState` and `ApplyState` for text snapshots up to 4093 UTF-8 bytes.
+Snapshots retain only the actual text. Empty and binary snapshots reserve no text buffer.
+For frequently changing state such as weapon shots, implement `ICompactItemState`
+on the behaviour to send up to seven 32-bit words without text conversion.
+The server captures after use, cancellation, refresh, and shared Tick.
+Netcode sends changed snapshots to clients, including late joiners.
+Server and clients must run builds with the same snapshot format.
 Server behaviours must update their own presentation for a host. Shared Tick and
 FixedTick still run on every peer; explicitly guard authoritative simulation with
-`context.Equipment.IsServer`. Never mutate state inside `CaptureState`.
+`context.Equipment.IsServer`. Snapshot capture must be side-effect-free.
 
 Use requests carry slot, item ID, and server equipment-session ID. The server checks
 equipment/inventory ownership, gameplay readiness, current item/session, and supported

@@ -110,6 +110,52 @@ namespace UnscriptedEngine.Tests
             Assert.That(body.position, Is.EqualTo(Vector3.zero));
         }
 
+        [UnityTest]
+        public IEnumerator LocalClocksFreezeAndResumePlatformAndPropIndependently()
+        {
+            Rigidbody body = root.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            ObjectTimeScale platformClock = root.AddComponent<ObjectTimeScale>();
+            ObjectTranslaterComponent motion = root.AddComponent<ObjectTranslaterComponent>();
+            motion.TimeScale = platformClock;
+            motion.MotionMode = ObjectMotionMode.PhysicsKinematic;
+            motion.Points = new[] { Vector3.right * 10f };
+            motion.Play();
+
+            GameObject prop = new("Animated prop fixture");
+            prop.transform.SetParent(root.transform, false);
+            ObjectTimeScale propClock = prop.AddComponent<ObjectTimeScale>();
+            ObjectAnimRotate rotation = prop.AddComponent<ObjectAnimRotate>();
+            rotation.Shape = ObjectAnimShape.Tween;
+            rotation.Curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
+            rotation.Degrees = Vector3.up * 90f;
+            ObjectAnimBrain brain = prop.AddComponent<ObjectAnimBrain>();
+            brain.TimeScale = propClock;
+            brain.Duration = 10f;
+            brain.Play();
+
+            Assert.That(platformClock.TrySetScale(0f), Is.True);
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+            yield return null;
+            Quaternion animatedPose = prop.transform.localRotation;
+            Assert.That(animatedPose.y, Is.GreaterThan(0f));
+            Assert.That(body.position.x, Is.Zero);
+
+            Assert.That(propClock.TrySetScale(0f), Is.True);
+            Assert.That(platformClock.TrySetScale(2f), Is.True);
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+            yield return null;
+            Assert.That(body.position.x, Is.GreaterThan(0f));
+            Assert.That(prop.transform.localRotation, Is.EqualTo(animatedPose));
+
+            Assert.That(propClock.TrySetScale(.25f), Is.True);
+            yield return null;
+            yield return null;
+            Assert.That(prop.transform.localRotation.y, Is.GreaterThan(animatedPose.y));
+        }
+
         [Test]
         public void KinematicModeRejectsDynamicBody()
         {
