@@ -42,6 +42,8 @@ namespace UnscriptedEngine
             0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private float localValue;
         private bool localValueInitialized;
+        private bool applyingDamage;
+        private Transform damageSource;
 
         public GameplayTagContainer Tags => tags;
         public float Value => IsSpawned ? networkValue.Value : localValueInitialized ? localValue : Constrain(initialValue);
@@ -110,10 +112,31 @@ namespace UnscriptedEngine
             return true;
         }
 
-        /// <summary>Adds a signed amount; negative amounts subtract.</summary>
+        /// <summary>Apply explicit HP loss and report the actual positive loss before death listeners run.</summary>
+        public bool TryApplyDamage(float amount, Transform source = null)
+        {
+            if (!CanWrite || !IsFinite(amount) || amount <= 0f || Value <= 0f) return false;
+            return TrySetValueAsDamage(Mathf.Max(0f, Value - amount), source);
+        }
+
+        /// <summary>Set a damage result without changing the value's existing bounds; report only positive HP lost.</summary>
+        public bool TrySetValueAsDamage(float nextValue, Transform source = null)
+        {
+            if (!CanWrite || !IsFinite(nextValue)) return false;
+            bool previousApplying = applyingDamage;
+            Transform previousSource = damageSource;
+            applyingDamage = true;
+            damageSource = source != null ? source : DamageFeedback.CurrentSource;
+            float previous = Value;
+            try { return TrySetValue(nextValue) && Value < previous; }
+            finally { applyingDamage = previousApplying; damageSource = previousSource; }
+        }
+
+        /// <summary>Adds a signed amount; negative amounts subtract. Health-tagged losses report damage.</summary>
         public void AddValue(float amount)
         {
-            TrySetValue(Value + amount);
+            if (amount < 0f && tags.HasPath("Health")) TrySetValueAsDamage(Value + amount);
+            else TrySetValue(Value + amount);
         }
 
         public void ResetValue()
@@ -129,9 +152,17 @@ namespace UnscriptedEngine
 
         private void NotifyValueChanged(float previousValue, float nextValue)
         {
-            onValueChanged.Invoke(nextValue);
-            if (nextValue < previousValue && (!IsSpawned || IsOwner))
-                onOwnerValueDecreased.Invoke(nextValue);
+            bool wasApplyingDamage = applyingDamage;
+            applyingDamage = false;
+            try
+            {
+                if (wasApplyingDamage && nextValue < previousValue)
+                    DamageFeedback.Report(transform, Mathf.Max(0f, previousValue) - Mathf.Max(0f, nextValue), damageSource);
+                onValueChanged.Invoke(nextValue);
+                if (nextValue < previousValue && (!IsSpawned || IsOwner))
+                    onOwnerValueDecreased.Invoke(nextValue);
+            }
+            finally { applyingDamage = wasApplyingDamage; }
         }
 
         private float Constrain(float nextValue)

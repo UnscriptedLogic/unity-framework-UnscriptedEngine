@@ -14,7 +14,6 @@ namespace UnscriptedEngine.Tests
         {
             owner = new GameObject("Tagged float test");
             value = owner.AddComponent<TaggedFloatValue>();
-            value.SendMessage("Awake");
         }
 
         [TearDown]
@@ -57,6 +56,57 @@ namespace UnscriptedEngine.Tests
             settings.ApplyModifiedPropertiesWithoutUndo();
             value.SetValue(250f);
             Assert.That(value.Value, Is.EqualTo(250f));
+        }
+
+        [Test]
+        public void ExplicitDamageReportsActualLossBeforeLethalListeners()
+        {
+            value.SetValue(7f);
+            int reports = 0;
+            DamageReport received = default;
+            System.Action<DamageReport> listener = report => { reports++; received = report; };
+            DamageFeedback.Applied += listener;
+            value.OnValueChanged.AddListener(next => { if (next <= 0f) Assert.That(reports, Is.EqualTo(1)); });
+            try
+            {
+                Assert.That(value.TryApplyDamage(999f, owner.transform), Is.True);
+                Assert.That(received.Amount, Is.EqualTo(7f));
+                Assert.That(received.Source, Is.EqualTo(owner.transform));
+                Assert.That(value.TryApplyDamage(1f), Is.False);
+                Assert.That(reports, Is.EqualTo(1));
+            }
+            finally { DamageFeedback.Applied -= listener; }
+        }
+
+        [Test]
+        public void ConfigurationHealingAndRejectedDamageStaySilent()
+        {
+            int reports = 0;
+            System.Action<DamageReport> listener = _ => reports++;
+            DamageFeedback.Applied += listener;
+            try
+            {
+                value.TrySetValue(20f);
+                value.AddValue(10f);
+                value.ResetValue();
+                value.TryApplyDamage(float.NaN);
+                value.TryApplyDamage(-1f);
+                value.TryApplyDamage(0f);
+                Assert.That(reports, Is.Zero);
+            }
+            finally { DamageFeedback.Applied -= listener; }
+        }
+
+        [Test]
+        public void DamageSourceScopeRestoresNestedAttribution()
+        {
+            Assert.That(DamageFeedback.CurrentSource, Is.Null);
+            using (DamageFeedback.WithSource(owner.transform))
+            {
+                using (DamageFeedback.WithSource(null)) Assert.That(DamageFeedback.CurrentSource, Is.Null);
+                Assert.That(DamageFeedback.CurrentSource, Is.EqualTo(owner.transform));
+            }
+            Assert.That(DamageFeedback.CurrentSource, Is.Null);
         }
 
         [Test]

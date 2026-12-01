@@ -44,7 +44,9 @@ namespace UnscriptedEngine.Gameplay
                 if (actor == null) break;
                 if (target == null || !target.isActiveAndEnabled || !ZoneEffectTarget.BelongsTo(actor, target) || !target.Tags.Has(valueTag)) continue;
                 float next = operation == TaggedValueOperation.Set ? amount : target.Value + amount;
-                applied |= target.TrySetValue(next);
+                applied |= next < target.Value && target.Tags.HasPath("Health")
+                    ? target.TrySetValueAsDamage(next)
+                    : target.TrySetValue(next);
             }
             return applied;
         }
