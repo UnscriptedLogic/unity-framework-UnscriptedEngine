@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace UnscriptedEngine
@@ -14,6 +16,7 @@ namespace UnscriptedEngine
         private RaycastHit _hitInfo;
         private UInteractableComponent target;
         private bool hasTarget;
+        private readonly List<UInteractableComponent> actorInteractables = new();
 
         // Legacy arrays materialize on demand and remain snapshots of this tick.
         public UInteractableComponent[] ButtonComponents => _buttonComponents ??= new[] { target };
@@ -41,10 +44,36 @@ namespace UnscriptedEngine
                 return;
             }
 
-            UInteractableComponent button = _hitInfo.collider.GetComponentInParent<UInteractableComponent>();
+            UInteractableComponent button = ResolveInteractable(_hitInfo.collider);
             hasTarget = button != null && button.CanOfferInteraction(gameObject);
             target = hasTarget ? button : null;
             _buttonComponents = hasTarget ? null : Array.Empty<UInteractableComponent>();
+        }
+
+        private UInteractableComponent ResolveInteractable(Collider hit)
+        {
+            NetworkObject actor = hit.GetComponentInParent<NetworkObject>();
+            UInteractableComponent direct = hit.GetComponentInParent<UInteractableComponent>();
+            if (actor == null || (direct != null && direct.GetComponentInParent<NetworkObject>() == actor))
+                return direct;
+
+            // A body collider can be a sibling of an interaction component.
+            // With multiple targets, require a hit on the specific interaction branch.
+            actor.GetComponentsInChildren(false, actorInteractables);
+            UInteractableComponent result = null;
+            foreach (UInteractableComponent candidate in actorInteractables)
+            {
+                if (candidate == null || !candidate.isActiveAndEnabled
+                    || candidate.GetComponentInParent<NetworkObject>() != actor) continue;
+                if (result != null)
+                {
+                    result = null;
+                    break;
+                }
+                result = candidate;
+            }
+            actorInteractables.Clear();
+            return result;
         }
 
         private Camera ResolveCamera()

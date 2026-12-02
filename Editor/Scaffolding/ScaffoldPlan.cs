@@ -65,7 +65,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             }
         }
 
-        private static void EnsureFolder(string path)
+        internal static void EnsureFolder(string path)
         {
             if (AssetDatabase.IsValidFolder(path)) return;
             if (File.Exists(path) || Directory.Exists(path)) throw new IOException("Cannot create output folder: " + path);

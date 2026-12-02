@@ -6,6 +6,26 @@ using UnityEngine.SceneManagement;
 
 namespace UnscriptedEngine.Editor.Scaffolding
 {
+    internal static class ScaffoldFolderField
+    {
+        public static DefaultAsset Draw(string label, DefaultAsset folder)
+        {
+            folder = (DefaultAsset)EditorGUILayout.ObjectField(label, folder, typeof(DefaultAsset), false);
+            if (GUILayout.Button("Browse folder..."))
+            {
+                string selected = EditorUtility.OpenFolderPanel("Choose a folder inside Assets", Application.dataPath, "");
+                if (!string.IsNullOrEmpty(selected))
+                {
+                    string relative = FileUtil.GetProjectRelativePath(selected);
+                    if (AssetDatabase.IsValidFolder(relative) && (relative == "Assets" || relative.StartsWith("Assets/")))
+                        folder = AssetDatabase.LoadAssetAtPath<DefaultAsset>(relative);
+                    else EditorUtility.DisplayDialog("Invalid folder", "Choose an existing folder inside this project's Assets folder.", "OK");
+                }
+            }
+            return folder;
+        }
+    }
+
     public abstract class ScaffoldWindow : EditorWindow
     {
         [SerializeField] private string scaffoldName = "Example";
@@ -42,18 +62,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             scroll = EditorGUILayout.BeginScrollView(scroll);
             EditorGUILayout.LabelField(Heading, EditorStyles.boldLabel);
             scaffoldName = EditorGUILayout.TextField("Name", scaffoldName);
-            folder = (DefaultAsset)EditorGUILayout.ObjectField("Output folder", folder, typeof(DefaultAsset), false);
-            if (GUILayout.Button("Browse folder..."))
-            {
-                string selected = EditorUtility.OpenFolderPanel("Choose a folder inside Assets", Application.dataPath, "");
-                if (!string.IsNullOrEmpty(selected))
-                {
-                    string relative = FileUtil.GetProjectRelativePath(selected);
-                    if (AssetDatabase.IsValidFolder(relative) && (relative == "Assets" || relative.StartsWith("Assets/")))
-                        folder = AssetDatabase.LoadAssetAtPath<DefaultAsset>(relative);
-                    else EditorUtility.DisplayDialog("Invalid folder", "Choose an existing folder inside this project's Assets folder.", "OK");
-                }
-            }
+            folder = ScaffoldFolderField.Draw("Output folder", folder);
             ScaffoldPlan plan = new ScaffoldPlan { name = scaffoldName, folder = AssetDatabase.GetAssetPath(folder), scene = GeneratesScene };
             DrawOptions(plan);
             EditorGUILayout.HelpBox(string.Join("\n", plan.OutputPaths()), MessageType.None);
