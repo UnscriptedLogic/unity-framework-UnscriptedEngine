@@ -1,4 +1,12 @@
-# Scene and player scaffolding
+# Editor tools
+
+## Noise textures
+
+Open **Tools > UnscriptedEngine > Procedural > Generate Noise Texture** for Perlin, Voronoi, and Value noise. Choose a built-in preset or adjust the pattern while watching the preview. Use **Preview 2 × 2 Tiles** to check seams.
+
+**Save Preset** stores the pattern as a project asset. Retrieve it under **Apply Preset > Saved Presets**. **Save PNG** exports a linear, single-channel texture. Enable **Read/Write** if your code samples the texture on the CPU.
+
+## Other editor tools
 
 Open **Tools > UnscriptedEngine > Materials > Compact Materials** (also **Assets > Compact Materials...**)
 to scan a folder or selected materials/models/folders. Matching groups compare every serialized
