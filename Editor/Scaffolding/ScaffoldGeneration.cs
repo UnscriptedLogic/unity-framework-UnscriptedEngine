@@ -17,15 +17,27 @@ namespace UnscriptedEngine.Editor.Scaffolding
     public static class ScaffoldGeneration
     {
         private const string PendingKey = "UnscriptedEngine.Scaffold.Pending";
+        private static double nextResumeCheck;
         public static bool HasPending => !string.IsNullOrEmpty(SessionState.GetString(PendingKey, ""));
 
-        static ScaffoldGeneration() { EditorApplication.update += ResumeWhenReady; }
+        static ScaffoldGeneration()
+        {
+            if (HasPending) EditorApplication.update += ResumeWhenReady;
+        }
 
         private static void ResumeWhenReady()
         {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            if (!HasPending)
+            {
+                EditorApplication.update -= ResumeWhenReady;
+                return;
+            }
+            if (EditorApplication.timeSinceStartup < nextResumeCheck) return;
+            nextResumeCheck = EditorApplication.timeSinceStartup + 0.5;
+            ScaffoldPlan plan = GetReadyPlan();
+            if (plan == null) return;
             EditorApplication.update -= ResumeWhenReady;
-            TryComplete();
+            Complete(plan);
         }
 
         public static void Start(ScaffoldPlan plan)
@@ -34,12 +46,37 @@ namespace UnscriptedEngine.Editor.Scaffolding
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling)
                 throw new InvalidOperationException("Wait for Edit Mode and compilation to finish.");
             plan.Validate();
-            IPlayerScaffoldTemplate template = plan.scene || plan.ui != UIScaffoldKind.None ? null : CreateTemplate(plan.templateType);
+            ScaffoldPlan player = plan.PrototypePlayerPlan();
+            ScaffoldPlan templatePlan = player ?? (!plan.scene && plan.ui == UIScaffoldKind.None ? plan : null);
+            IPlayerScaffoldTemplate template = templatePlan == null ? null : CreateTemplate(templatePlan.templateType);
             if (template is IPlayerPrefabScaffoldTemplate prefabTemplate)
                 PlayerPrefabScaffold.Validate(prefabTemplate);
             if (plan.ui != UIScaffoldKind.None) GetUIBuilder();
-            if (!plan.ConfirmConflicts(plan.OutputPaths())) return;
+            if (plan.newPrototype)
+            {
+                if (player == null)
+                    ScaffoldAssets.ValidateDefinition(AssetDatabase.LoadAssetAtPath<UPlayerDefinition>(plan.playerDefinitionPath));
+                string[] conflicts = plan.OutputPaths().Where(path => File.Exists(path) || File.Exists(path + ".meta")).ToArray();
+                if (conflicts.Length != 0)
+                    throw new IOException("Choose an unused destination or change the names. Existing outputs:\n" + string.Join("\n", conflicts));
+            }
+            else if (!plan.ConfirmConflicts(plan.OutputPaths())) return;
             plan.EnsureOutputFolders();
+            using (ScaffoldFileTransaction files = new ScaffoldFileTransaction())
+            {
+                WriteSources(plan, player == null ? template : null, files);
+                if (player != null) WriteSources(player, template, files);
+                SessionState.SetString(PendingKey, JsonUtility.ToJson(plan));
+                files.Commit();
+            }
+            AssetDatabase.Refresh();
+            // Skipping or rewriting identical source may not trigger a domain reload.
+            EditorApplication.update -= ResumeWhenReady;
+            EditorApplication.update += ResumeWhenReady;
+        }
+
+        private static void WriteSources(ScaffoldPlan plan, IPlayerScaffoldTemplate template, ScaffoldFileTransaction files)
+        {
             string[] bases = plan.ui != UIScaffoldKind.None
                 ? new[] { plan.ui == UIScaffoldKind.Canvas ? "UCanvasComponent" : "UWidgetComponent" }
                 : plan.scene
@@ -48,35 +85,29 @@ namespace UnscriptedEngine.Editor.Scaffolding
             if (template is IPlayerPrefabScaffoldTemplate sourceTemplate)
                 bases = new[] { "global::" + sourceTemplate.ControllerBaseType.FullName.Replace('+', '.'),
                     "global::" + sourceTemplate.PawnBaseType.FullName.Replace('+', '.') };
-            using (var files = new ScaffoldFileTransaction())
+            string[] prefixes = plan.Prefixes;
+            for (int i = 0; i < prefixes.Length; i++)
             {
-                for (int i = 0; i < plan.Prefixes.Length; i++)
+                string prefix = prefixes[i];
+                string body = template == null ? "" : i == 0 ? template.ControllerBody : template.PawnBody;
+                if (prefix == "GM" && plan.newPrototype && plan.startEditorSession)
+                    body = "protected override void Start()\n{\n    base.Start();\n    TryStartEditorSession();\n}";
+                string imports = "using UnscriptedEngine;\n" + (plan.ui != UIScaffoldKind.None ? "using UnscriptedEngine.UI;\n" : "");
+                string path = plan.PathFor(prefix, "cs");
+                if (plan.ShouldSkip(path)) continue;
+                files.Capture(plan, path);
+                using (var stream = new FileStream(path, plan.ShouldReplace(path) ? FileMode.Create : FileMode.CreateNew, FileAccess.Write))
                 {
-                    string prefix = plan.Prefixes[i];
-                    string body = template == null ? "" : i == 0 ? template.ControllerBody : template.PawnBody;
-                    string imports = "using UnscriptedEngine;\n" + (plan.ui != UIScaffoldKind.None ? "using UnscriptedEngine.UI;\n" : "");
-                    string path = plan.PathFor(prefix, "cs");
-                    if (plan.ShouldSkip(path)) continue;
-                    files.Capture(plan, path);
-                    using (var stream = new FileStream(path, plan.ShouldReplace(path) ? FileMode.Create : FileMode.CreateNew, FileAccess.Write))
+                    using (var writer = new StreamWriter(stream))
                     {
-                        using (var writer = new StreamWriter(stream))
-                        {
-                            string className = $"{prefix}_{plan.name}";
-                            string source = plan.ui == UIScaffoldKind.None
-                                ? $"// Generated by UnscriptedEngine. Add gameplay in inherited lifecycle hooks.\n{imports}\nnamespace UnscriptedEngine.Prototypes.{plan.name}\n{{\n    public class {className} : {bases[i]}\n    {{\n{IndentBody(body)}\n    }}\n}}\n"
-                                : $"// Generated by UnscriptedEngine. Add gameplay in inherited lifecycle hooks.\n{imports}\npublic class {className} : {bases[i]}\n{{\n{body}\n}}\n";
-                            writer.Write(source);
-                        }
+                        string className = $"{prefix}_{plan.name}";
+                        string source = plan.ui == UIScaffoldKind.None
+                            ? $"// Generated by UnscriptedEngine. Add gameplay in inherited lifecycle hooks.\n{imports}\nnamespace UnscriptedEngine.Prototypes.{plan.name}\n{{\n    public class {className} : {bases[i]}\n    {{\n{IndentBody(body)}\n    }}\n}}\n"
+                            : $"// Generated by UnscriptedEngine. Add gameplay in inherited lifecycle hooks.\n{imports}\npublic class {className} : {bases[i]}\n{{\n{body}\n}}\n";
+                        writer.Write(source);
                     }
                 }
-                SessionState.SetString(PendingKey, JsonUtility.ToJson(plan));
-                files.Commit();
             }
-            AssetDatabase.Refresh();
-            // Skipping or rewriting identical source may not trigger a domain reload.
-            EditorApplication.update -= ResumeWhenReady;
-            EditorApplication.update += ResumeWhenReady;
         }
 
         private static string IndentBody(string body)
@@ -111,10 +142,23 @@ namespace UnscriptedEngine.Editor.Scaffolding
 
         public static void TryComplete()
         {
+            ScaffoldPlan plan = GetReadyPlan();
+            if (plan == null) return;
+            EditorApplication.update -= ResumeWhenReady;
+            Complete(plan);
+        }
+
+        private static ScaffoldPlan GetReadyPlan()
+        {
             if (!HasPending || EditorApplication.isCompiling || EditorApplication.isUpdating
-                || EditorApplication.isPlayingOrWillChangePlaymode) return;
-            var plan = JsonUtility.FromJson<ScaffoldPlan>(SessionState.GetString(PendingKey, ""));
-            if (plan.Prefixes.Any(prefix => ResolveScript(plan, prefix) == null)) return;
+                || EditorApplication.isPlayingOrWillChangePlaymode) return null;
+            ScaffoldPlan plan = JsonUtility.FromJson<ScaffoldPlan>(SessionState.GetString(PendingKey, ""));
+            ScaffoldPlan player = plan.PrototypePlayerPlan();
+            return ScriptsReady(plan) && (player == null || ScriptsReady(player)) ? plan : null;
+        }
+
+        private static void Complete(ScaffoldPlan plan)
+        {
             try
             {
                 if (!(plan.ui != UIScaffoldKind.None ? GetUIBuilder().Build(plan) : ScaffoldAssets.Build(plan))) return;
@@ -128,6 +172,12 @@ namespace UnscriptedEngine.Editor.Scaffolding
             }
         }
 
-        public static void Cancel() { SessionState.EraseString(PendingKey); }
+        public static void Cancel()
+        {
+            SessionState.EraseString(PendingKey);
+            EditorApplication.update -= ResumeWhenReady;
+        }
+
+        private static bool ScriptsReady(ScaffoldPlan plan) => plan.Prefixes.All(prefix => ResolveScript(plan, prefix) != null);
     }
 }

@@ -8,6 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.EventSystems;
+using Unity.Cinemachine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem.UI;
 #endif
@@ -19,7 +20,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
     {
         public static bool Build(ScaffoldPlan plan)
         {
-            if (!plan.ConfirmConflicts(plan.OutputPaths().Where(path => !path.EndsWith(".cs")))) return false;
+            if (!plan.newPrototype && !plan.ConfirmConflicts(plan.OutputPaths().Where(path => !path.EndsWith(".cs")))) return false;
             UPlayerDefinition definition = null;
             if (!string.IsNullOrEmpty(plan.playerDefinitionPath))
             {
@@ -42,7 +43,12 @@ namespace UnscriptedEngine.Editor.Scaffolding
             Undo.SetCurrentGroupName("Generate UnscriptedEngine assets");
             try
             {
-                if (plan.scene) BuildScene(plan, definition, files);
+                if (plan.scene)
+                {
+                    ScaffoldPlan player = plan.PrototypePlayerPlan();
+                    if (player != null) definition = BuildPlayer(player, default, files);
+                    BuildScene(plan, definition, files);
+                }
                 else BuildPlayer(plan, target, files);
                 AssetDatabase.SaveAssets();
                 files.Commit();
@@ -65,7 +71,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
                 throw new InvalidOperationException("Target scene must contain exactly one GameMode and one NetworkManager (including inactive objects).");
         }
 
-        private static void CreateSceneDefaults()
+        private static void CreateSceneDefaults(bool playablePrototype)
         {
             var sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
             sun.type = LightType.Directional;
@@ -76,6 +82,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             var camera = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
             camera.tag = "MainCamera";
             camera.transform.position = new Vector3(0f, 1f, -10f);
+            if (playablePrototype) camera.AddComponent<CinemachineBrain>();
 
             var events = new GameObject("EventSystem", typeof(EventSystem));
 #if ENABLE_INPUT_SYSTEM
@@ -110,7 +117,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             catch { Object.DestroyImmediate(root); throw; }
         }
 
-        private static void BuildPlayer(ScaffoldPlan plan, Scene target, ScaffoldFileTransaction files)
+        private static UPlayerDefinition BuildPlayer(ScaffoldPlan plan, Scene target, ScaffoldFileTransaction files)
         {
             GameObject controller = null, pawn = null;
             Scene preview = EditorSceneManager.NewPreviewScene();
@@ -145,6 +152,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
                     WirePlayer(Find<UGameMode>(target).Single(), Find<NetworkManager>(target).Single(), definition,
                         plan, files);
                 Selection.activeObject = definition;
+                return definition;
             }
             finally
             {
@@ -199,18 +207,30 @@ namespace UnscriptedEngine.Editor.Scaffolding
                 return;
             }
             files.Capture(plan, path);
+            string definitionPath = definition == null ? null : AssetDatabase.GetAssetPath(definition);
             Scene previous = SceneManager.GetActiveScene();
+            bool replaceUntitledScene = Enumerable.Range(0, SceneManager.sceneCount)
+                .Select(SceneManager.GetSceneAt).Any(entry => entry.isLoaded && string.IsNullOrEmpty(entry.path));
+            SceneSetup[] previousSetup = replaceUntitledScene ? EditorSceneManager.GetSceneManagerSetup() : null;
             Scene existingScene = SceneManager.GetSceneByPath(path);
             bool wasLoaded = existingScene.IsValid() && existingScene.isLoaded;
-            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,
+                replaceUntitledScene ? NewSceneMode.Single : NewSceneMode.Additive);
             SceneManager.SetActiveScene(scene);
-            if (wasLoaded) EditorSceneManager.CloseScene(existingScene, true);
+            if (wasLoaded && !replaceUntitledScene) EditorSceneManager.CloseScene(existingScene, true);
             bool saved = false;
             try
             {
                 SceneManager.SetActiveScene(scene);
-                CreateSceneDefaults();
+                // Opening a scene in Single mode can unload assets held only by managed locals.
+                if (!string.IsNullOrEmpty(definitionPath))
+                {
+                    definition = AssetDatabase.LoadAssetAtPath<UPlayerDefinition>(definitionPath);
+                    ValidateDefinition(definition);
+                }
+                CreateSceneDefaults(plan.newPrototype);
                 var mode = CreateObject(plan, "GM", true).GetComponent<UGameMode>();
+                if (plan.newPrototype) CreatePrototypeFloorAndSpawn(mode, definition.pawnPrefab);
                 CreateObject(plan, "GI", false);
                 CreateObject(plan, "GS", true);
                 var manager = CreateObject(plan, "NM", false).GetComponent<NetworkManager>();
@@ -233,11 +253,58 @@ namespace UnscriptedEngine.Editor.Scaffolding
             }
             finally
             {
-                if (wasLoaded && !saved) EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
-                EditorSceneManager.CloseScene(scene, true);
-                if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
+                if (replaceUntitledScene)
+                {
+                    if (!saved) RestoreSavedScenes(previousSetup);
+                }
+                else
+                {
+                    if (wasLoaded && !saved) EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                    EditorSceneManager.CloseScene(scene, true);
+                    if (previous.IsValid() && previous.isLoaded) SceneManager.SetActiveScene(previous);
+                }
             }
-            EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            if (!replaceUntitledScene) EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            if (plan.newPrototype && plan.addToBuildScenes
+                && !EditorBuildSettings.scenes.Any(entry => entry.path == path))
+                EditorBuildSettings.scenes = EditorBuildSettings.scenes.Append(new EditorBuildSettingsScene(path, true)).ToArray();
+        }
+
+        private static void RestoreSavedScenes(SceneSetup[] previousSetup)
+        {
+            SceneSetup[] savedScenes = previousSetup.Where(entry => !string.IsNullOrEmpty(entry.path)).ToArray();
+            if (savedScenes.Length == 0)
+            {
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                return;
+            }
+            if (!savedScenes.Any(entry => entry.isActive))
+            {
+                SceneSetup active = savedScenes.FirstOrDefault(entry => entry.isLoaded) ?? savedScenes[0];
+                active.isActive = true;
+                active.isLoaded = true;
+            }
+            EditorSceneManager.RestoreSceneManagerSetup(savedScenes);
+        }
+
+        private static void CreatePrototypeFloorAndSpawn(UGameMode mode, UPawn pawnPrefab)
+        {
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Starter Floor";
+            floor.transform.position = new Vector3(0f, -0.5f, 0f);
+            floor.transform.localScale = new Vector3(20f, 1f, 20f);
+
+            Transform spawn = new GameObject("Player Spawn").transform;
+            float heightAboveFloor = 1.1f;
+            if (pawnPrefab.TryGetComponent(out CharacterController capsule))
+            {
+                float scale = Mathf.Abs(pawnPrefab.transform.localScale.y);
+                heightAboveFloor = Mathf.Max(0f, capsule.height * 0.5f - capsule.center.y) * scale + 0.1f;
+            }
+            spawn.position = Vector3.up * heightAboveFloor;
+            SerializedObject settings = new SerializedObject(mode);
+            settings.FindProperty("defaultPawnSpawnPoint").objectReferenceValue = spawn;
+            settings.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static NetworkPrefabsList SaveNetworkList(ScaffoldPlan plan, UPlayerDefinition definition, ScaffoldFileTransaction files)

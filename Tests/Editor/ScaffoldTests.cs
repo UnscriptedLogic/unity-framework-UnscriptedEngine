@@ -28,6 +28,45 @@ namespace UnscriptedEngine.Tests
             templateType = typeof(BlankPlayerScaffoldTemplate).AssemblyQualifiedName
         };
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NewPrototypeKeepsSceneAndPlayerPathsAfterCompilationHandoff(bool generatePlayer)
+        {
+            ScaffoldPlan plan = Plan("StartScene");
+            plan.scene = true;
+            plan.newPrototype = true;
+            plan.subfolder = "TestPrototype";
+            plan.prototypePlayerName = generatePlayer ? "TestPrototypePlayer" : null;
+            plan.prototypePlayerSubfolder = generatePlayer ? "Custom Player" : null;
+            plan.playerDefinitionPath = generatePlayer ? null : "Assets/ExistingPlayer.asset";
+
+            ScaffoldPlan pending = JsonUtility.FromJson<ScaffoldPlan>(JsonUtility.ToJson(plan));
+            Assert.DoesNotThrow(pending.Validate);
+            string root = folder + "/TestPrototype";
+            string[] scenePaths = {
+                root + "/Scripts/GM_StartScene.cs", root + "/Scripts/GI_StartScene.cs",
+                root + "/Scripts/GS_StartScene.cs", root + "/Scripts/NM_StartScene.cs",
+                root + "/Scenes/S_StartScene.unity", root + "/NP_StartScene.asset"
+            };
+            if (!generatePlayer)
+            {
+                CollectionAssert.AreEquivalent(scenePaths, pending.OutputPaths());
+                Assert.AreEqual("Assets/ExistingPlayer.asset", pending.playerDefinitionPath);
+                return;
+            }
+
+            string playerRoot = root + "/Custom Player";
+            CollectionAssert.AreEquivalent(new System.Collections.Generic.List<string>(scenePaths)
+            {
+                playerRoot + "/Scripts/C_TestPrototypePlayer.cs", playerRoot + "/Scripts/P_TestPrototypePlayer.cs",
+                playerRoot + "/Prefabs/C_TestPrototypePlayer.prefab", playerRoot + "/Prefabs/P_TestPrototypePlayer.prefab",
+                playerRoot + "/PD_TestPrototypePlayer.asset"
+            }, pending.OutputPaths());
+            pending.EnsureOutputFolders();
+            Assert.IsTrue(AssetDatabase.IsValidFolder(root + "/Scenes"));
+            Assert.IsTrue(AssetDatabase.IsValidFolder(playerRoot + "/Prefabs"));
+        }
+
         [TestCase("")]
         [TestCase("123Player")]
         [TestCase("../Player")]

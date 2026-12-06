@@ -21,11 +21,26 @@ namespace UnscriptedEngine.Editor.Scaffolding
         public string templateType;
         public string playerDefinitionPath;
         public string targetScenePath;
+        public bool newPrototype;
+        public string prototypePlayerName;
+        public string prototypePlayerSubfolder;
+        public bool startEditorSession;
+        public bool addToBuildScenes;
         public string[] skippedPaths = Array.Empty<string>();
         public string[] replacedPaths = Array.Empty<string>();
 
         public bool ShouldSkip(string path) => skippedPaths != null && skippedPaths.Contains(path);
         public bool ShouldReplace(string path) => replacedPaths != null && replacedPaths.Contains(path);
+
+        internal ScaffoldPlan PrototypePlayerPlan() => !newPrototype || string.IsNullOrEmpty(prototypePlayerName)
+            ? null
+            : new ScaffoldPlan
+            {
+                name = prototypePlayerName,
+                folder = OutputFolder,
+                subfolder = prototypePlayerSubfolder,
+                templateType = templateType
+            };
 
         public bool ConfirmConflicts(IEnumerable<string> paths)
         {
@@ -92,6 +107,10 @@ namespace UnscriptedEngine.Editor.Scaffolding
             {
                 yield return PathFor("S", "unity");
                 yield return PathFor("NP", "asset");
+                ScaffoldPlan player = PrototypePlayerPlan();
+                if (player != null)
+                    foreach (string path in player.OutputPaths())
+                        yield return path;
             }
             else
             {
@@ -102,13 +121,17 @@ namespace UnscriptedEngine.Editor.Scaffolding
             }
         }
 
-        public void Validate()
+        public void Validate() => Validate(null);
+
+        private void Validate(string plannedParent)
         {
-            if (string.IsNullOrEmpty(name) || !Regex.IsMatch(name, @"^[A-Za-z][A-Za-z0-9_]*$"))
+            if (string.IsNullOrEmpty(name) || !Regex.IsMatch(name, @"\A[A-Za-z][A-Za-z0-9_]*\z"))
                 throw new ArgumentException("Name must start with a letter and contain only letters, digits, and underscores.");
+            if (newPrototype && string.IsNullOrEmpty(subfolder))
+                throw new ArgumentException("Enter a prototype name for the output folder.");
             if (string.IsNullOrEmpty(folder) || (folder != "Assets" && !folder.StartsWith("Assets/", StringComparison.Ordinal))
                 || folder.Split('/').Any(part => part == ".." || part == "." || part.Length == 0)
-                || folder.Contains('\\') || !AssetDatabase.IsValidFolder(folder))
+                || folder.Contains('\\') || (folder != plannedParent && !AssetDatabase.IsValidFolder(folder)))
                 throw new ArgumentException("Choose an existing folder inside Assets.");
             if (folder.Split('/').Any(part => part.Equals("Editor", StringComparison.OrdinalIgnoreCase)
                 || part.Equals("Resources", StringComparison.OrdinalIgnoreCase)))
@@ -124,6 +147,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             foreach (string path in OutputPaths())
                 if (Directory.Exists(path))
                     throw new IOException("A folder occupies an output file path: " + path);
+            PrototypePlayerPlan()?.Validate(OutputFolder);
             foreach (string prefix in Prefixes)
             {
                 string className = prefix + "_" + name;

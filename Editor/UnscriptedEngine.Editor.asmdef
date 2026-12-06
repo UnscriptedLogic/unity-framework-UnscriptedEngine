@@ -1,6 +1,6 @@
 {
     "name": "UnscriptedEngine.Editor",
-    "references": ["UnscriptedEngine", "Unity.Netcode.Runtime", "UnityEngine.UI", "Unity.InputSystem"],
+    "references": ["UnscriptedEngine", "Unity.Netcode.Runtime", "UnityEngine.UI", "Unity.InputSystem", "Unity.Cinemachine"],
     "includePlatforms": ["Editor"],
     "autoReferenced": true
 }

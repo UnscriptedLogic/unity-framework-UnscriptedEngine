@@ -35,6 +35,8 @@ namespace UnscriptedEngine.Editor.Scaffolding
         protected abstract bool GeneratesScene { get; }
         protected virtual string Heading => GeneratesScene ? "Scene setup" : "Controller and pawn";
         protected virtual string DefaultOutputFolder => "Assets";
+        protected virtual string FolderLabel => "Output folder";
+        protected virtual string GenerateLabel => "Generate";
 
         protected virtual void OnEnable()
         {
@@ -62,7 +64,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             scroll = EditorGUILayout.BeginScrollView(scroll);
             EditorGUILayout.LabelField(Heading, EditorStyles.boldLabel);
             scaffoldName = EditorGUILayout.TextField("Name", scaffoldName);
-            folder = ScaffoldFolderField.Draw("Output folder", folder);
+            folder = ScaffoldFolderField.Draw(FolderLabel, folder);
             ScaffoldPlan plan = new ScaffoldPlan { name = scaffoldName, folder = AssetDatabase.GetAssetPath(folder), scene = GeneratesScene };
             DrawOptions(plan);
             EditorGUILayout.HelpBox(string.Join("\n", plan.OutputPaths()), MessageType.None);
@@ -75,7 +77,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             using (new EditorGUI.DisabledScope(ScaffoldGeneration.HasPending || EditorApplication.isCompiling
                 || EditorApplication.isPlayingOrWillChangePlaymode))
             {
-                if (GUILayout.Button("Generate"))
+                if (GUILayout.Button(GenerateLabel))
                 {
                     try { ValidateOptions(plan); ScaffoldGeneration.Start(plan); }
                     catch (Exception exception) { EditorUtility.DisplayDialog("Cannot generate", exception.Message, "OK"); }
@@ -86,6 +88,33 @@ namespace UnscriptedEngine.Editor.Scaffolding
 
         protected abstract void DrawOptions(ScaffoldPlan plan);
         protected virtual void ValidateOptions(ScaffoldPlan plan) { }
+    }
+
+    internal sealed class PlayerTemplatePicker
+    {
+        private readonly Type[] templates = TypeCache.GetTypesDerivedFrom<IPlayerScaffoldTemplate>()
+            .Where(type => !type.IsAbstract && !type.IsInterface && !type.ContainsGenericParameters
+                && type.GetConstructor(Type.EmptyTypes) != null)
+            .OrderBy(type => type.FullName).ToArray();
+        private readonly string[] labels;
+
+        internal PlayerTemplatePicker()
+        {
+            labels = templates.Select(type => ScaffoldGeneration.CreateTemplate(type.AssemblyQualifiedName).DisplayName).ToArray();
+        }
+
+        internal int PreferredIndex()
+        {
+            int firstThirdPerson = Array.IndexOf(labels, "FirstnThird Person");
+            return firstThirdPerson >= 0 ? firstThirdPerson : Array.IndexOf(templates, typeof(BlankPlayerScaffoldTemplate));
+        }
+
+        internal string Draw(ref int index)
+        {
+            if (templates.Length == 0) return null;
+            index = EditorGUILayout.Popup("Template", Mathf.Clamp(index, 0, templates.Length - 1), labels);
+            return templates[index].AssemblyQualifiedName;
+        }
     }
 
     public sealed class SceneScaffoldWindow : ScaffoldWindow
@@ -116,7 +145,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
         private string subfolderOverride = "";
         [SerializeField] private bool wireActiveScene;
         [SerializeField] private int templateIndex;
-        private Type[] templates;
+        private PlayerTemplatePicker templates;
         protected override bool GeneratesScene => false;
 
         [MenuItem("Tools/UnscriptedEngine/Gameplay/Create Controller and Pawn...")]
@@ -125,10 +154,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
         protected override void OnEnable()
         {
             base.OnEnable();
-            templates = TypeCache.GetTypesDerivedFrom<IPlayerScaffoldTemplate>()
-                .Where(type => !type.IsAbstract && !type.IsInterface && !type.ContainsGenericParameters
-                    && type.GetConstructor(Type.EmptyTypes) != null)
-                .OrderBy(type => type.FullName).ToArray();
+            templates = new PlayerTemplatePicker();
         }
 
         protected override void DrawOptions(ScaffoldPlan plan)
@@ -136,11 +162,8 @@ namespace UnscriptedEngine.Editor.Scaffolding
             subfolderOverride = EditorGUILayout.TextField(new GUIContent("Subfolder override",
                 "Leave blank to create a subfolder matching Name. Enter a custom folder name to override it."), subfolderOverride);
             plan.subfolder = string.IsNullOrWhiteSpace(subfolderOverride) ? plan.name : subfolderOverride;
-            if (templates.Length == 0) return;
-            templateIndex = Mathf.Clamp(templateIndex, 0, templates.Length - 1);
-            templateIndex = EditorGUILayout.Popup("Template", templateIndex, templates.Select(type =>
-                ScaffoldGeneration.CreateTemplate(type.AssemblyQualifiedName).DisplayName).ToArray());
-            plan.templateType = templates[templateIndex].AssemblyQualifiedName;
+            plan.templateType = templates.Draw(ref templateIndex);
+            if (plan.templateType == null) return;
             wireActiveScene = EditorGUILayout.Toggle("Wire active scene", wireActiveScene);
             if (wireActiveScene) plan.targetScenePath = SceneManager.GetActiveScene().path;
             EditorGUILayout.HelpBox("Creates C_ and P_ scripts/prefabs plus a PD_ player definition linking them. Optional scene wiring sets NetworkManager's player prefab, GameMode's pawn, and network prefab registration. Scene changes remain unsaved and support Undo. Blank template has no movement or camera.", MessageType.Info);
