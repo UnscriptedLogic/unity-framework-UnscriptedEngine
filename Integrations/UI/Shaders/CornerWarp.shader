@@ -4,6 +4,8 @@ Shader "UnscriptedEngine/UI/Corner Warp"
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
+        [HideInInspector] _Reveal ("Progress, Softness, Direction", Vector) = (1,0.1,0,0)
+        [HideInInspector] _RevealBounds ("Image Bounds", Vector) = (0,0,1,1)
         _BottomLeft ("Bottom Left (UV)", Vector) = (0,0,0,0)
         _TopLeft ("Top Left (UV)", Vector) = (0,1,0,0)
         _TopRight ("Top Right (UV)", Vector) = (1,1,0,0)
@@ -56,6 +58,7 @@ Shader "UnscriptedEngine/UI/Corner Warp"
             #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
             #include "UnityCG.cginc"
             #include "UnityUI.cginc"
+            #include "UIReveal.cginc"
 
             struct Attributes
             {
@@ -167,7 +170,7 @@ Shader "UnscriptedEngine/UI/Corner Warp"
 
                 float2 textureCoordinates = GetTextureCoordinates(input.uv);
                 fixed4 color = (tex2D(_MainTex, textureCoordinates) + _TextureSampleAdd) * input.color;
-                color.a *= GetPolygonCoverage(input.uv);
+                color.a *= GetPolygonCoverage(input.uv) * GetUIRevealOpacity(input.localPosition.xy);
 
                 #ifdef UNITY_UI_CLIP_RECT
                 float2 mask = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);

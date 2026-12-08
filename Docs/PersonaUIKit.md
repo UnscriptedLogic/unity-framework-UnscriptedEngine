@@ -49,7 +49,7 @@ The kit includes a static fallback TMP atlas generated from Liberation Sans, its
 
 Layered surfaces use two Images: a slightly larger rotated gold backing, then a dark face. Text and controls draw above both. The header keeps the authored Corner Warp material; `Materials/Persona_ControlWarp.mat` and `Persona_SurfaceWarp.mat` use shallower corners for controls and large content areas. Their shapes are shared rather than allocated per instance. Small sprites in `Art/` remain available for progress fills and markers. Decoration ignores raycasts; existing input surfaces retain their bindings. No custom runtime rendering script or per-frame style updater is required.
 
-The base visual prefabs do not impose a screen transition. Host-project `Assets/Prototypes/Default/Experiments/Presentation/UIAnims` provides reusable `UIAnim` and `UIAnimGroup` components for opening, closing, wipes, and stagger. Read its README and the standalone `Assets/Prototypes/Default/Experiments/Presentation/PersonaUIKit/TransitionDemo` example. Use unscaled time for paused screens and one writer per animated property. A wrapper can animate an entire nested piece while preserving its layout/input root. Include the UIAnims source separately when moving this package into another project; it lives under the host's prototype scripts.
+The base visual prefabs leave transitions to the screen. See the [UI animation guide](../Integrations/UI/Animation/README.md) for opening, closing, wipes, and stagger. Use unscaled time for paused screens and one writer per animated property. Animate a visual child to preserve the layout and input root.
 
 ## Extend the kit
 
