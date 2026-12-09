@@ -4,6 +4,7 @@ Shader "UnscriptedEngine/UI/Corner Warp"
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
+        [HideInInspector] _UseCornerWarp ("Warp Sprite UVs", Float) = 1
         [HideInInspector] _Reveal ("Progress, Softness, Direction", Vector) = (1,0.1,0,0)
         [HideInInspector] _RevealBounds ("Image Bounds", Vector) = (0,0,1,1)
         _BottomLeft ("Bottom Left (UV)", Vector) = (0,0,0,0)
@@ -28,6 +29,7 @@ Shader "UnscriptedEngine/UI/Corner Warp"
             "RenderType"="Transparent"
             "PreviewType"="Plane"
             "CanUseSpriteAtlas"="True"
+            "UICornerWiggle"="True"
         }
 
         Stencil
@@ -59,12 +61,16 @@ Shader "UnscriptedEngine/UI/Corner Warp"
             #include "UnityCG.cginc"
             #include "UnityUI.cginc"
             #include "UIReveal.cginc"
+            #include "UICornerWiggle.cginc"
 
             struct Attributes
             {
                 float4 vertex : POSITION;
                 fixed4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float4 uv : TEXCOORD0;
+                float4 wiggleTiming : TEXCOORD1;
+                float4 wiggleTop : TEXCOORD2;
+                float4 wiggleBottom : TEXCOORD3;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -80,6 +86,7 @@ Shader "UnscriptedEngine/UI/Corner Warp"
 
             sampler2D _MainTex;
             fixed4 _Color;
+            float _UseCornerWarp;
             float4 _BottomLeft;
             float4 _TopLeft;
             float4 _TopRight;
@@ -94,9 +101,10 @@ Shader "UnscriptedEngine/UI/Corner Warp"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                input.vertex.xy += GetUICornerWiggle(input.uv.zw, input.wiggleTiming, input.wiggleTop, input.wiggleBottom);
                 output.vertex = UnityObjectToClipPos(input.vertex);
                 output.localPosition = input.vertex;
-                output.uv = input.uv;
+                output.uv = input.uv.xy;
                 output.color = input.color * _Color;
 
                 float2 pixelSize = output.vertex.w;
@@ -168,9 +176,15 @@ Shader "UnscriptedEngine/UI/Corner Warp"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
-                float2 textureCoordinates = GetTextureCoordinates(input.uv);
+                float2 textureCoordinates = input.uv;
+                float coverage = 1.0;
+                if (_UseCornerWarp > 0.5)
+                {
+                    textureCoordinates = GetTextureCoordinates(input.uv);
+                    coverage = GetPolygonCoverage(input.uv);
+                }
                 fixed4 color = (tex2D(_MainTex, textureCoordinates) + _TextureSampleAdd) * input.color;
-                color.a *= GetPolygonCoverage(input.uv) * GetUIRevealOpacity(input.localPosition.xy);
+                color.a *= coverage * GetUIRevealOpacity(input.localPosition.xy);
 
                 #ifdef UNITY_UI_CLIP_RECT
                 float2 mask = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);
