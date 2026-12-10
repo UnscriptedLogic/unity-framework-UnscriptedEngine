@@ -32,14 +32,14 @@ namespace UnscriptedEngine.UI
         private ImprovedShadow.ShadowPose[] sampled = Array.Empty<ImprovedShadow.ShadowPose>();
         private float[] layerDelays = Array.Empty<float>();
         private float maxLayerDelay;
-        private bool showing;
+        private bool playingEntrance;
 
         protected override float AdditionalDelay => maxLayerDelay;
         protected override void CapturePose() => shadow = GetComponent<ImprovedShadow>();
 
         protected override void PrepareTransition(bool visible)
         {
-            showing = visible;
+            playingEntrance = visible;
             ResizeBuffers();
             LayerTransition[] transitions = visible ? enterShadows : exitShadows;
             maxLayerDelay = 0f;
@@ -67,7 +67,7 @@ namespace UnscriptedEngine.UI
 
         protected override void ApplyEndPose()
         {
-            if (showing)
+            if (playingEntrance)
                 ApplyRestPose();
             else
             {
