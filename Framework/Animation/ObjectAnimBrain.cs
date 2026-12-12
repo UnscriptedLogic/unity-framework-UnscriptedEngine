@@ -5,12 +5,13 @@ using UnityEngine.Events;
 namespace UnscriptedEngine
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("Unscripted Engine/Object Animation/Brain")]
+    [AddComponentMenu("Unscripted Engine/Object Animation/" + nameof(ObjectAnimBrain))]
     public sealed class ObjectAnimBrain : MonoBehaviour
     {
+        internal const float DefaultDuration = 0.3f;
         [Tooltip("Empty: use components on this object only. Explicit lists may include child visuals.")]
         [SerializeField] private ObjectAnimComponent[] components;
-        [Min(0f)] [SerializeField] private float duration = 0.3f;
+        [Min(0f)] [SerializeField] private float duration = DefaultDuration;
         [Tooltip("Total cycles, including the first. Zero repeats until Stop or ResetPose.")]
         [Min(0)] [SerializeField] private int cycles = 1;
         [SerializeField] private bool playOnEnable;
@@ -31,6 +32,9 @@ namespace UnscriptedEngine
         public ObjectTimeScale TimeScale { get => timeScale; set => timeScale = value; }
         public UnityEvent Completed => completed;
 
+        internal ObjectAnimComponent[] GetAnimationComponents() =>
+            components != null && components.Length > 0 ? components : GetComponents<ObjectAnimComponent>();
+
         /// <summary>Replace the composition, restoring the previous pose first.</summary>
         public void SetComponents(params ObjectAnimComponent[] values)
         {
@@ -43,8 +47,7 @@ namespace UnscriptedEngine
         {
             ResetPose();
             if (!isActiveAndEnabled || (timeScale != null && !timeScale.DrivesMotion)) return;
-            var candidates = components != null && components.Length > 0 ? components : GetComponents<ObjectAnimComponent>();
-            foreach (var component in candidates)
+            foreach (var component in GetAnimationComponents())
                 if (component != null && !active.Contains(component) && component.Capture(this)) active.Add(component);
             if (active.Count == 0) return;
             elapsed = 0;

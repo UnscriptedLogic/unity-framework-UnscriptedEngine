@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -14,15 +15,24 @@ namespace UnscriptedEngine.Editor.Scaffolding
     {
         public static ItemDataSO Build(ItemScaffoldPlan plan, Type visualType, Type worldType, Type fragmentType)
         {
-            plan.Validate();
             ValidateType(visualType, typeof(MonoBehaviour));
-            ValidateType(worldType, typeof(UWorldItem));
             ValidateType(fragmentType, typeof(UItemFragBehaviour));
             if (!fragmentType.IsSerializable || fragmentType.GetConstructor(Type.EmptyTypes) == null)
                 throw new InvalidOperationException("Item fragment needs Serializable and a public parameterless constructor.");
+            return Build(plan, worldType,
+                data => data.fragments.Add((UItemFragBehaviour)Activator.CreateInstance(fragmentType)),
+                (held, model, data) => held.AddComponent(visualType));
+        }
+
+        /// <summary>Builds item assets using already compiled components. Callbacks configure new, unsaved objects.</summary>
+        public static ItemDataSO Build(ItemScaffoldPlan plan, Type worldType,
+            Action<ItemDataSO> configureData, Action<GameObject, GameObject, ItemDataSO> configureHeld)
+        {
+            plan.Validate();
+            ValidateType(worldType, typeof(UWorldItem));
             ItemScaffoldPlan.RequireAbsent(plan.AssetPaths);
             GameObject modelSource = plan.ResolveModel();
-            plan.EnsureFolders();
+            plan.EnsureFolders(includeScripts: false);
             using var files = new ScaffoldFileTransaction();
             var noReplacement = new ScaffoldPlan();
             Scene preview = EditorSceneManager.NewPreviewScene();
@@ -30,27 +40,26 @@ namespace UnscriptedEngine.Editor.Scaffolding
             ItemDataSO data = null;
             try
             {
-                held = CreateRoot(plan.name + "Held", preview);
-                held.AddComponent(visualType);
-                AddModel(held, modelSource);
-                files.Capture(noReplacement, plan.HeldPath);
-                GameObject heldPrefab = SavePrefab(held, plan.HeldPath);
-
                 data = ScriptableObject.CreateInstance<ItemDataSO>();
                 data.fragments.Add(new UItemFragDetails { Name = string.IsNullOrWhiteSpace(plan.displayName) ? plan.name : plan.displayName });
                 data.fragments.Add(new UItemFragStack());
                 data.fragments.Add(new UItemFragEquip());
-                data.fragments.Add((UItemFragBehaviour)Activator.CreateInstance(fragmentType));
-                var serializedData = new SerializedObject(data);
-                var fragments = serializedData.FindProperty("fragments");
-                fragments.GetArrayElementAtIndex(1).FindPropertyRelative("_stackSize").intValue = plan.stackSize;
-                fragments.GetArrayElementAtIndex(2).FindPropertyRelative("visualPrefab").objectReferenceValue = heldPrefab;
-                serializedData.ApplyModifiedPropertiesWithoutUndo();
+                data.fragments.Add(new UItemFragDrop());
+                configureData?.Invoke(data);
                 files.Capture(noReplacement, plan.DataPath);
                 AssetDatabase.CreateAsset(data, plan.DataPath);
 
+                held = CreateRoot(plan.name + "Held", preview);
+                GameObject heldModel = AddModel(held, modelSource);
+                configureHeld?.Invoke(held, heldModel, data);
+                files.Capture(noReplacement, plan.HeldPath);
+                GameObject heldPrefab = SavePrefab(held, plan.HeldPath);
+
                 world = CreateRoot(plan.name + "World", preview);
                 world.AddComponent<NetworkObject>();
+                world.AddComponent<Rigidbody>();
+                world.AddComponent<NetworkTransform>();
+                world.AddComponent<NetworkRigidbody>();
                 world.AddComponent<UInteractableComponent>();
                 var pickup = world.AddComponent(worldType);
                 GameObject worldModel = AddModel(world, modelSource);
@@ -61,7 +70,14 @@ namespace UnscriptedEngine.Editor.Scaffolding
                 serializedPickup.FindProperty("defaultBehaviour").intValue = (int)plan.defaultBehaviour;
                 serializedPickup.ApplyModifiedPropertiesWithoutUndo();
                 files.Capture(noReplacement, plan.WorldPath);
-                SavePrefab(world, plan.WorldPath);
+                GameObject worldPrefab = SavePrefab(world, plan.WorldPath);
+
+                var serializedData = new SerializedObject(data);
+                var fragments = serializedData.FindProperty("fragments");
+                fragments.GetArrayElementAtIndex(1).FindPropertyRelative("_stackSize").intValue = plan.stackSize;
+                fragments.GetArrayElementAtIndex(2).FindPropertyRelative("visualPrefab").objectReferenceValue = heldPrefab;
+                fragments.GetArrayElementAtIndex(3).FindPropertyRelative("worldPrefab").objectReferenceValue = worldPrefab.GetComponent<UWorldItem>();
+                serializedData.ApplyModifiedPropertiesWithoutUndo();
                 AssetDatabase.SaveAssetIfDirty(data);
                 files.Commit();
                 return data;

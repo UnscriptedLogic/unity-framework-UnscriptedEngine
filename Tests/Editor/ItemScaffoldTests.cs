@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using Unity.Netcode;
+using Unity.Netcode.Components;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -112,11 +113,15 @@ namespace UnscriptedEngine.Tests
             Assert.That(held.GetComponentInChildren<Collider>(), Is.Null);
             Assert.That(held.GetComponent<NetworkObject>(), Is.Null);
             Assert.That(world.GetComponent<NetworkObject>(), Is.Not.Null);
+            Assert.That(world.GetComponent<Rigidbody>(), Is.Not.Null);
+            Assert.That(world.GetComponent<NetworkTransform>(), Is.Not.Null);
+            Assert.That(world.GetComponent<NetworkRigidbody>(), Is.Not.Null);
             Assert.That(world.GetComponent<BoxCollider>(), Is.Not.Null);
             Assert.That(world.GetComponent<UInteractableComponent>(), Is.Not.Null);
             Assert.That(world.GetComponent<UWorldItem>().ItemData, Is.EqualTo(data));
             Assert.That(world.GetComponent<UWorldItem>().Quantity, Is.EqualTo(2));
             Assert.That(world.GetComponent<UWorldItem>().DefaultBehaviour, Is.EqualTo(defaultBehaviour));
+            Assert.That(data.fragments.OfType<UItemFragDrop>().Single().WorldPrefab, Is.EqualTo(world.GetComponent<UWorldItem>()));
             Assert.That(SceneManager.GetActiveScene(), Is.EqualTo(scene));
             Assert.That(scene.rootCount, Is.EqualTo(rootCount));
             Assert.That(scene.isDirty, Is.EqualTo(wasDirty));
@@ -136,6 +141,20 @@ namespace UnscriptedEngine.Tests
                 Assert.That(File.Exists(path), Is.False, path);
                 Assert.That(File.Exists(path + ".meta"), Is.False, path + ".meta");
             }
+        }
+
+        [Test]
+        public void FailedHeldSetupRollsBackSavedDataAndSkipsScriptFolders()
+        {
+            ItemScaffoldPlan plan = Plan();
+            Assert.Throws<InvalidOperationException>(() => ItemScaffoldAssets.Build(plan, typeof(UWorldItem), null,
+                (held, model, data) => throw new InvalidOperationException("Held setup failed")));
+            foreach (string path in plan.AssetPaths)
+            {
+                Assert.That(File.Exists(path), Is.False, path);
+                Assert.That(File.Exists(path + ".meta"), Is.False, path);
+            }
+            Assert.That(Directory.Exists(plan.ScriptFolder), Is.False);
         }
 
         [TestCase(false)]

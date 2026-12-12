@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace UnscriptedEngine
 {
-    [AddComponentMenu("Unscripted Engine/Object Animation/Scale")]
+    [AddComponentMenu("Unscripted Engine/Object Animation/" + nameof(ObjectAnimScale))]
     public sealed class ObjectAnimScale : ObjectAnimComponent
     {
         [Tooltip("Multipliers at full strength. (1.2, 0.8, 1.2) squashes the visual.")]

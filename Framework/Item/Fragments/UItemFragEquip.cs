@@ -43,20 +43,25 @@ namespace UnscriptedEngine
                     // Reflect the rotation across the anchor's local YZ plane.
                     rotation = new Quaternion(rotation.x, -rotation.y, -rotation.z, rotation.w);
                 }
-
-                if (!string.IsNullOrEmpty(leftHandMirrorChildPath))
-                {
-                    Transform mesh = visual.Find(leftHandMirrorChildPath);
-                    if (mesh != null && mesh != visual)
-                    {
-                        Vector3 scale = mesh.localScale;
-                        scale.x = -scale.x;
-                        mesh.localScale = scale;
-                    }
-                }
             }
 
             visual.SetLocalPositionAndRotation(position, rotation);
+            ApplyMeshMirror(visual, mirroredHand);
+        }
+
+        private void ApplyMeshMirror(Transform visual, bool mirroredHand)
+        {
+            if (string.IsNullOrEmpty(leftHandMirrorChildPath)) return;
+            GameObject prefab = GetVisualPrefab(mirroredHand);
+            if (prefab == null) return;
+            Transform authoredMesh = prefab.transform.Find(leftHandMirrorChildPath);
+            Transform mesh = visual.Find(leftHandMirrorChildPath);
+            if (authoredMesh == null || mesh == null || mesh == visual || mesh == authoredMesh) return;
+
+            Vector3 scale = mesh.localScale;
+            float authoredX = authoredMesh.localScale.x;
+            scale.x = mirroredHand ? -authoredX : authoredX;
+            mesh.localScale = scale;
         }
 
         public GameObject VisualPrefab => visualPrefab;

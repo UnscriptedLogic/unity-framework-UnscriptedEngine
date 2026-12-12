@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace UnscriptedEngine
 {
-    [AddComponentMenu("Unscripted Engine/Object Animation/Rotate")]
+    [AddComponentMenu("Unscripted Engine/Object Animation/" + nameof(ObjectAnimRotate))]
     public sealed class ObjectAnimRotate : ObjectAnimComponent
     {
         [SerializeField] private Vector3 degrees = new Vector3(0f, 0f, 8f);

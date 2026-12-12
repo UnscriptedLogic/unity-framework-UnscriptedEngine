@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace UnscriptedEngine
 {
-    [AddComponentMenu("Unscripted Engine/Object Animation/Move")]
+    [AddComponentMenu("Unscripted Engine/Object Animation/" + nameof(ObjectAnimMove))]
     public sealed class ObjectAnimMove : ObjectAnimComponent
     {
         [SerializeField] private Vector3 offset = new Vector3(0f, 0.1f, 0f);

@@ -29,13 +29,33 @@ namespace UnscriptedEngine
 
         internal bool Capture(ObjectAnimBrain brain)
         {
-            if (!isActiveAndEnabled || (owner != null && owner != brain)) return false;
+            if (!isActiveAndEnabled || HasPreviewPose || (owner != null && owner != brain)) return false;
             Restore();
-            capturedTarget = Target;
+            CaptureTarget();
             owner = brain;
-            CapturePose(capturedTarget);
             return true;
         }
+
+        private void CaptureTarget()
+        {
+            Transform value = Target;
+            CapturePose(value);
+            capturedTarget = value;
+        }
+
+        internal bool HasPreviewPose => owner == null && capturedTarget != null;
+
+#if UNITY_EDITOR
+        internal bool BeginPreview()
+        {
+            if (!isActiveAndEnabled || owner != null || HasPreviewPose) return false;
+            CaptureTarget();
+            return true;
+        }
+
+        internal void SamplePreview(float progress) => Sample(null, progress);
+        internal void EndPreview() => Restore(null);
+#endif
 
         internal void Sample(ObjectAnimBrain brain, float progress)
         {

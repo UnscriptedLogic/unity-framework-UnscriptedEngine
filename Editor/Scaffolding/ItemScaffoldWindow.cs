@@ -31,25 +31,9 @@ namespace UnscriptedEngine.Editor.Scaffolding
         {
             scroll = EditorGUILayout.BeginScrollView(scroll);
             EditorGUILayout.LabelField("Create item", EditorStyles.boldLabel);
-            root = (DefaultAsset)EditorGUILayout.ObjectField("Root folder", root, typeof(DefaultAsset), false);
-            if (GUILayout.Button("Browse root folder..."))
-            {
-                string selected = EditorUtility.OpenFolderPanel("Choose item root inside Assets", Application.dataPath, "");
-                if (!string.IsNullOrEmpty(selected))
-                {
-                    string path = FileUtil.GetProjectRelativePath(selected);
-                    if (AssetDatabase.IsValidFolder(path) && (path == "Assets" || path.StartsWith("Assets/", StringComparison.Ordinal)))
-                        root = AssetDatabase.LoadAssetAtPath<DefaultAsset>(path);
-                    else EditorUtility.DisplayDialog("Invalid root", "Choose an existing folder inside this project's Assets folder.", "OK");
-                }
-            }
-            itemName = EditorGUILayout.TextField(new GUIContent("Item name", "Used for script names and folders. Letters, digits, and underscores; start with a letter."), itemName);
-            displayName = EditorGUILayout.TextField(new GUIContent("Display name", "Optional. Defaults to item name."), displayName);
+            DrawDestination(ref root, ref itemName, ref displayName);
             stackSize = EditorGUILayout.IntField("Maximum stack size", stackSize);
-
-            modelOverride = (GameObject)EditorGUILayout.ObjectField(
-                new GUIContent("Model override (optional)", "Prefab or imported 3D model used by both world and held visuals. Leave empty for the default cube."),
-                modelOverride, typeof(GameObject), false);
+            modelOverride = DrawModelOverride(modelOverride);
 
             defaultBehaviour = (WorldItemInteraction)EditorGUILayout.EnumPopup("Default behaviour", defaultBehaviour);
             using (new EditorGUI.DisabledScope(defaultBehaviour != WorldItemInteraction.PickUp))
@@ -66,7 +50,7 @@ namespace UnscriptedEngine.Editor.Scaffolding
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Files to create", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(string.Join("\n", plan.OutputPaths), MessageType.None);
-            EditorGUILayout.HelpBox("Creates four editable scripts, item data, and separate world/held prefabs. Both visuals use the selected model, or a default cube when empty. Selected interaction behaviour and held behaviour are wired automatically. Existing files are never overwritten.", MessageType.Info);
+            EditorGUILayout.HelpBox("Creates four editable scripts, item data, and separate world/held prefabs. Both visuals use the selected model or a default cube. The item is wired for dropping and uses the selected world interaction. Existing files are never overwritten.", MessageType.Info);
             if (!string.IsNullOrEmpty(ItemScaffoldGeneration.Status))
                 EditorGUILayout.HelpBox(ItemScaffoldGeneration.Status, MessageType.Info);
             bool busy = EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode;
@@ -85,5 +69,27 @@ namespace UnscriptedEngine.Editor.Scaffolding
             }
             EditorGUILayout.EndScrollView();
         }
+
+        public static void DrawDestination(ref DefaultAsset root, ref string itemName, ref string displayName)
+        {
+            root = (DefaultAsset)EditorGUILayout.ObjectField("Root folder", root, typeof(DefaultAsset), false);
+            if (GUILayout.Button("Browse root folder..."))
+            {
+                string selected = EditorUtility.OpenFolderPanel("Choose item root inside Assets", Application.dataPath, "");
+                if (!string.IsNullOrEmpty(selected))
+                {
+                    string path = FileUtil.GetProjectRelativePath(selected);
+                    if (AssetDatabase.IsValidFolder(path) && (path == "Assets" || path.StartsWith("Assets/", StringComparison.Ordinal)))
+                        root = AssetDatabase.LoadAssetAtPath<DefaultAsset>(path);
+                    else EditorUtility.DisplayDialog("Invalid root", "Choose an existing folder inside this project's Assets folder.", "OK");
+                }
+            }
+            itemName = EditorGUILayout.TextField(new GUIContent("Item name", "Letters, digits, and underscores. Start with a letter."), itemName);
+            displayName = EditorGUILayout.TextField(new GUIContent("Display name", "Optional. Defaults to item name."), displayName);
+        }
+
+        public static GameObject DrawModelOverride(GameObject model) => (GameObject)EditorGUILayout.ObjectField(
+            new GUIContent("Model override (optional)", "Prefab or imported 3D model used by both world and held visuals. Leave empty for the default cube."),
+            model, typeof(GameObject), false);
     }
 }
