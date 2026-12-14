@@ -28,6 +28,6 @@ Stop freezes the current pose and cancels completion. ResetPose stops and restor
 | Processing machine | Wiggle Move + Wiggle Rotate, Cycles = 0 | Processing start calls Play; finish/cancel calls ResetPose |
 | Turret recoil | Punch Move + Punch Scale on barrel's rear pivot | Each shot calls Play; rapid shots safely restart |
 
-For a single-cycle effect, `PlayForward()` and `PlayReverse()` change direction from the current sample. A completed reverse restores the captured rest pose. Effects are local. Gameplay decides which clients trigger presentation.
+For a single-cycle effect, `PlayForward()` and `PlayReverse()` change direction from the current sample. A completed reverse restores the captured rest pose. Use `PlayReverseAndHold()` to retain the first curve sample until reset. Effects are local. Gameplay decides which clients trigger presentation.
 
 The sandbox's `Assets/Prototypes/Default/Experiments/Presentation/ObjectTweening/ObjectTweenDemo.unity` provides all three recipes with buttons. See its README for verification steps. Focused PlayMode tests are in Tests/ObjectAnimation; run with the host's package testables enabled. They include real disable callbacks, dispatcher registration, and scaled/unscaled playback while paused.
