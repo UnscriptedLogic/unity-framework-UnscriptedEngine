@@ -5,12 +5,13 @@ using UnityEngine.Events;
 namespace UnscriptedEngine
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("Unscripted Engine/Object Animation/ObjectAnimBrain")]
+    [AddComponentMenu("Unscripted Engine/Object Animation/" + nameof(ObjectAnimBrain))]
     public sealed class ObjectAnimBrain : MonoBehaviour
     {
+        internal const float DefaultDuration = 0.3f;
         [Tooltip("Empty: use components on this object only. Explicit lists may include child visuals.")]
         [SerializeField] private ObjectAnimComponent[] components;
-        [Min(0f)] [SerializeField] private float duration = 0.3f;
+        [Min(0f)] [SerializeField] private float duration = DefaultDuration;
         [Tooltip("Total cycles, including the first. Zero repeats until Stop or ResetPose.")]
         [Min(0)] [SerializeField] private int cycles = 1;
         [SerializeField] private bool playOnEnable;
@@ -22,7 +23,6 @@ namespace UnscriptedEngine
         private float playingDuration;
         private int playingCycles;
         private bool reversing;
-        private bool holdReversePose;
 
         public bool IsPlaying { get; private set; }
         public float Duration { get => duration; set => duration = Mathf.Max(0f, value); }
@@ -31,6 +31,9 @@ namespace UnscriptedEngine
         public bool PlayOnEnable { get => playOnEnable; set => playOnEnable = value; }
         public ObjectTimeScale TimeScale { get => timeScale; set => timeScale = value; }
         public UnityEvent Completed => completed;
+
+        internal ObjectAnimComponent[] GetAnimationComponents() =>
+            components != null && components.Length > 0 ? components : GetComponents<ObjectAnimComponent>();
 
         /// <summary>Replace the composition, restoring the previous pose first.</summary>
         public void SetComponents(params ObjectAnimComponent[] values)
@@ -44,8 +47,7 @@ namespace UnscriptedEngine
         {
             ResetPose();
             if (!isActiveAndEnabled || (timeScale != null && !timeScale.DrivesMotion)) return;
-            var candidates = components != null && components.Length > 0 ? components : GetComponents<ObjectAnimComponent>();
-            foreach (var component in candidates)
+            foreach (var component in GetAnimationComponents())
                 if (component != null && !active.Contains(component) && component.Capture(this)) active.Add(component);
             if (active.Count == 0) return;
             elapsed = 0;
@@ -81,35 +83,16 @@ namespace UnscriptedEngine
         }
 
         /// <summary>Rewind a captured single cycle from its current pose.</summary>
-        public void PlayReverse() => StartReverse(holdStartPose: false);
-
-        /// <summary>Rewind a captured single cycle and retain the first sample until reset.</summary>
-        public void PlayReverseAndHold() => StartReverse(holdStartPose: true);
-
-        private void StartReverse(bool holdStartPose)
+        public void PlayReverse()
         {
             if (!isActiveAndEnabled || active.Count == 0 || playingCycles != 1) return;
-            holdReversePose = holdStartPose;
             if (elapsed <= 0)
-            {
-                FinishReverse();
-                return;
-            }
-            reversing = true;
-            StartClock();
-        }
-
-        private void FinishReverse()
-        {
-            if (!holdReversePose)
             {
                 ResetPose();
                 return;
             }
-
-            elapsed = 0;
-            Sample(0f);
-            Stop();
+            reversing = true;
+            StartClock();
         }
 
         private void StartClock()
@@ -141,7 +124,7 @@ namespace UnscriptedEngine
                 elapsed -= step;
                 if (elapsed <= 0)
                 {
-                    FinishReverse();
+                    ResetPose();
                     completed.Invoke();
                 }
                 else Sample((float)(elapsed / playingDuration));

@@ -47,13 +47,13 @@ orphan metadata, and conflicting script names; it never replaces custom code or 
 Unity first compiles the four scripts. After the domain reload, creation automatically
 resumes and wires:
 
-- ItemDataSO: details, stack limit, equip fragment referencing the held prefab, and the
-  generated behaviour fragment.
+- ItemDataSO gets details, a stack limit, an equip fragment referencing the held prefab,
+  a drop fragment referencing the world prefab, and the generated behaviour fragment.
 - Held prefab: the generated visual MonoBehaviour and the selected model, or a small
   placeholder cube. No active artwork collider or NetworkObject is added to the held visual.
-- World prefab: NetworkObject, generated UWorldItem subclass, instant/repeatable
-  UInteractableComponent, BoxCollider, and selected model (or placeholder cube). Pickup references the same
-  ItemDataSO and the configured quantity.
+- World prefab gets NetworkObject, Rigidbody, NetworkTransform, NetworkRigidbody, the generated
+  UWorldItem subclass, an instant/repeatable UInteractableComponent, a fitted BoxCollider, and the
+  selected model (or placeholder cube). Pickup references the same ItemDataSO and the configured quantity.
 
 With cube fallback, replace the `Model (replace with artwork)` child in each prefab.
 With a model override, edit the shared artwork asset to update both visuals.
@@ -63,9 +63,10 @@ The generated Use method deliberately handles no action until you implement one.
 your pawn's actions to ItemEquipComponent.Use and cancellation to CancelUse as described
 in [ItemBehaviours](ItemBehaviours.md).
 
-To let players drop the generated item from its selected slot, add `UItemFragDrop` to its
-`ItemDataSO` and assign the generated world prefab. `ItemEquipComponent.Drop` uses that
-prefab and its configured drop origin/speed. See [Inventory System](InventorySystem.md)
+`ItemEquipComponent.Drop` uses the generated world prefab and its configured drop origin and speed.
+Items generated before automatic drop setup can opt in by adding `UItemFragDrop` and assigning their
+world prefab. Add Rigidbody, NetworkTransform, and NetworkRigidbody for a physics-driven drop.
+Use **Pick Up** if the dropped item should support built-in recollection. See [Inventory System](InventorySystem.md)
 and [ItemEquipComponent](ItemEquipComponent.md).
 
 Pickup adds the full quantity to the interacting source's child UInventoryComponent.

@@ -18,7 +18,7 @@ namespace UnscriptedEngine.Editor
         {
             if (!property.isExpanded) return Line;
 
-            float height = Line * 2 + Gap * 4
+            float height = Line * 3 + Gap * 5
                 + EditorGUI.GetPropertyHeight(property.FindPropertyRelative("visualPrefab"), true)
                 + EditorGUI.GetPropertyHeight(property.FindPropertyRelative("anchorPosition"), true)
                 + EditorGUI.GetPropertyHeight(property.FindPropertyRelative("anchorRotation"), true);
@@ -59,6 +59,15 @@ namespace UnscriptedEngine.Editor
                 DrawField(ref row, property.FindPropertyRelative("anchorRotation"));
                 foreach (string field in LeftHandFields)
                     DrawField(ref row, property.FindPropertyRelative(field));
+
+                row.y += row.height + Gap;
+                row.height = Line;
+                using (new EditorGUI.DisabledScope(property.serializedObject.isEditingMultipleObjects ||
+                    property.serializedObject.targetObject is not ItemDataSO))
+                {
+                    if (GUI.Button(EditorGUI.IndentedRect(row), "Preview Equip Pose"))
+                        ItemEquipPreviewWindow.Open(property);
+                }
 
                 EditorGUI.indentLevel = previousIndent;
             }

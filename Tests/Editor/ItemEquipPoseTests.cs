@@ -19,7 +19,10 @@ namespace UnscriptedEngine.Tests
             // Preserve the user's saved presets in memory and on disk.
             originalFile = File.Exists(SettingsPath) ? File.ReadAllBytes(SettingsPath) : null;
             originalSettings = EditorJsonUtility.ToJson(ItemEquipPosePresets.instance);
-            EditorJsonUtility.FromJsonOverwrite("{\"hasLeftHand\":false,\"hasRightHand\":false}", ItemEquipPosePresets.instance);
+            using var presets = new SerializedObject(ItemEquipPosePresets.instance);
+            presets.FindProperty("hasLeftHand").boolValue = false;
+            presets.FindProperty("hasRightHand").boolValue = false;
+            presets.ApplyModifiedPropertiesWithoutUndo();
             item = ScriptableObject.CreateInstance<ItemDataSO>();
             item.fragments.Add(new UItemFragEquip());
         }
@@ -100,6 +103,40 @@ namespace UnscriptedEngine.Tests
             finally
             {
                 Object.DestroyImmediate(visual);
+            }
+        }
+
+        [TestCase(2f)]
+        [TestCase(-2f)]
+        public void ReapplyingMirrorUsesAuthoredScale(float authoredX)
+        {
+            var prefab = new GameObject("Held prefab");
+            var authoredMesh = new GameObject("Mesh");
+            authoredMesh.transform.SetParent(prefab.transform, false);
+            Vector3 authoredScale = new Vector3(authoredX, 3f, 4f);
+            authoredMesh.transform.localScale = authoredScale;
+            GameObject visual = Object.Instantiate(prefab);
+            try
+            {
+                using var serialized = new SerializedObject(item);
+                SerializedProperty property = serialized.FindProperty("fragments").GetArrayElementAtIndex(0);
+                property.FindPropertyRelative("visualPrefab").objectReferenceValue = prefab;
+                property.FindPropertyRelative("leftHandMirrorChildPath").stringValue = "Mesh";
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+
+                var fragment = (UItemFragEquip)item.fragments[0];
+                Transform mesh = visual.transform.Find("Mesh");
+                fragment.ApplyVisualPose(visual.transform, true);
+                fragment.ApplyVisualPose(visual.transform, true);
+                Assert.That(mesh.localScale, Is.EqualTo(new Vector3(-authoredX, 3f, 4f)));
+                fragment.ApplyVisualPose(visual.transform, false);
+                Assert.That(mesh.localScale, Is.EqualTo(authoredScale));
+                Assert.That(authoredMesh.transform.localScale, Is.EqualTo(authoredScale));
+            }
+            finally
+            {
+                Object.DestroyImmediate(visual);
+                Object.DestroyImmediate(prefab);
             }
         }
 

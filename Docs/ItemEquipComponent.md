@@ -144,3 +144,16 @@ To mirror a model, set **Left Hand Mirror Child Path** to a mesh-only child
 such as `Visuals/Mesh`. The child is flipped on its local X axis. Keep text and
 directional attachments such as beams or muzzle transforms outside that child.
 A centered pose needs an explicit left-hand position if it should sit to the side.
+
+### Preview the held pose in Edit Mode
+
+Click **Preview Equip Pose** in the item's Equip fragment, or select the item and
+use **Tools > UnscriptedEngine > Gameplay > Items > Preview Equip Pose**. The
+window starts with Default Pawn when available. Choose a different **Pawn rig**,
+camera, or equip hand to check another setup.
+
+Edit position and rotation in the preview window or in the Inspector. The view
+uses the selected rig's lens, clip planes, and equipment anchor. Choose Game View
+framing to match the editor or use a fixed 16:9 view. For a
+mirrored hand, enable **Override Left Hand Pose** to edit that grip independently.
+The preview shows the resting pose before sway, bob, recoil, or dynamic FOV.

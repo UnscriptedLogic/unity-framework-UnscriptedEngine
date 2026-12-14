@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace UnscriptedEngine
 {
@@ -499,24 +500,27 @@ namespace UnscriptedEngine
             }
         }
 
-        private bool SpawnAndPossessDefaultPawn(ulong clientId, UController controller)
+        private bool SpawnAndPossessDefaultPawn(ulong clientId, UController controller,
+            UPawn pawnToReplace = null, Pose? spawnPose = null)
         {
             if (controller == null)
             {
                 return false;
             }
 
-            if (controller.HasPawn)
+            if (controller.HasPawn && pawnToReplace == null)
             {
                 return true;
             }
 
-            if (TryGetSpawnedDefaultPawn(clientId, out UPawn existingPawn))
+            if (pawnToReplace == null && TryGetSpawnedDefaultPawn(clientId, out UPawn existingPawn))
             {
                 return controller.Possess(existingPawn);
             }
 
-            if (!CanSpawnDefaultPawn(clientId)) return false;
+            Scene scene = gameObject.scene;
+            IDefaultPawnSpawnPolicy spawnPolicy = SceneComponents.FindActive<IDefaultPawnSpawnPolicy>(scene);
+            if (!CanSpawnDefaultPawn(clientId) || spawnPolicy?.CanSpawn(clientId) == false) return false;
 
             UPawn pawnPrefab = GetDefaultPawnPrefab(clientId, controller);
 
@@ -534,8 +538,8 @@ namespace UnscriptedEngine
 
             UPawn pawn = Instantiate(
                 pawnPrefab,
-                GetDefaultPawnSpawnPosition(clientId, controller),
-                GetDefaultPawnSpawnRotation(clientId, controller));
+                spawnPose?.position ?? GetDefaultPawnSpawnPosition(clientId, controller),
+                spawnPose?.rotation ?? GetDefaultPawnSpawnRotation(clientId, controller));
 
             if (!pawn.TryGetComponent(out NetworkObject pawnNetworkObject))
             {
@@ -544,7 +548,11 @@ namespace UnscriptedEngine
                 return false;
             }
 
+            if (spawnPolicy != null && pawn.gameObject.scene != scene)
+                SceneManager.MoveGameObjectToScene(pawn.gameObject, scene);
             ConfigureDefaultPawnBeforeSpawn(pawn);
+            if (pawnToReplace != null)
+                DespawnDefaultPawnForClient(clientId);
             pawnNetworkObject.SpawnWithOwnership(clientId, true);
             spawnedDefaultPawns[clientId] = pawnNetworkObject;
             return controller.Possess(pawn);
@@ -565,16 +573,23 @@ namespace UnscriptedEngine
             return pawnNetworkObject.TryGetComponent(out pawn);
         }
 
-        protected bool RespawnDefaultPawnForClient(ulong clientId)
+        public bool TryRespawnDefaultPawn(UPawn pawn, Pose? spawnPose = null)
         {
-            if (!IsServer || networkManager == null || !networkManager.ConnectedClients.ContainsKey(clientId))
+            if (!OwnsDefaultPawn(pawn) || networkManager == null)
                 return false;
-            DespawnDefaultPawnForClient(clientId);
-            return RegisterConnectedClient(clientId);
+
+            ulong clientId = pawn.OwnerClientId;
+            if (!networkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
+                || client.PlayerObject == null || !client.PlayerObject.IsSpawned
+                || !client.PlayerObject.TryGetComponent(out UController controller)
+                || (controller.HasPawn && controller.Pawn != pawn))
+                return false;
+
+            return SpawnAndPossessDefaultPawn(clientId, controller, pawn, spawnPose);
         }
 
-        protected bool IsTrackedDefaultPawn(UPawn pawn) =>
-            pawn != null && pawn.IsSpawned &&
+        public bool OwnsDefaultPawn(UPawn pawn) =>
+            IsServer && pawn != null && pawn.IsSpawned &&
             spawnedDefaultPawns.TryGetValue(pawn.OwnerClientId, out NetworkObject tracked) &&
             tracked == pawn.NetworkObject;
 

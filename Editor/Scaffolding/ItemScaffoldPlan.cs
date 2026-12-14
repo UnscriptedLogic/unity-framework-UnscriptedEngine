@@ -93,10 +93,11 @@ namespace UnscriptedEngine.Editor.Scaffolding
                     throw new IOException("Output already exists; choose another item name or root: " + path);
         }
 
-        public void EnsureFolders()
+        public void EnsureFolders(bool includeScripts = true)
         {
             Validate();
-            foreach (string path in OutputPaths.Select(Path.GetDirectoryName).Distinct())
+            IEnumerable<string> paths = includeScripts ? OutputPaths : AssetPaths;
+            foreach (string path in paths.Select(Path.GetDirectoryName).Distinct())
                 EnsureFolder(path.Replace('\\', '/'));
         }
 
