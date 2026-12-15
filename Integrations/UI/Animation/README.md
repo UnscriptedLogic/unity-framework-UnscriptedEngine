@@ -14,6 +14,8 @@ In Edit Mode, use **Preview In** or **Preview Out** on an individual animation o
 
 Each effect Inspector groups its settings under **Entry**, **Exit**, and **Shared Settings**.
 
+Add **UIAnimRadialSpread** to a **RadialMenuLayout** to animate its radius while keeping each button's size and bearing. **Hidden Radius Fraction** set to zero gathers buttons at the layout center. Set **Enter Stagger** and **Exit Stagger** to space their start times. Assign an optional **Center Visuals** CanvasGroup outside other animated opacity groups to fade the center after the last button settles. Add the effect to your **UIAnimGroup** to coordinate it with scale or fade.
+
 Use **Presets** beside **Easing** to apply a curve, then edit it in Unity's curve editor. **Mirror Timing** flips the curve horizontally around time 0.5 and preserves key values. Effects that clamp progress, such as UIAnimReveal, clip values outside 0 to 1.
 
 Add **UIAnimReveal** to a uGUI Image to wipe its opacity across the image. Set the direction and the width of the fading edge, then assign the component to the group. Standard Images use the reveal shader. Corner Warp and other reveal-compatible materials keep their shader and settings during the wipe. The original material returns when the image is fully revealed or reset. Unsupported custom materials keep their appearance and skip the wipe.

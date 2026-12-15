@@ -56,7 +56,8 @@ namespace UnscriptedEngine.UI
         private void Play(bool visible)
         {
             Bind();
-            Stop();
+            // Members need their playing state to retarget from the current pose.
+            pending.Clear();
             showing = visible;
             SetInteraction(false);
             foreach (UIAnimComponent animation in members)
