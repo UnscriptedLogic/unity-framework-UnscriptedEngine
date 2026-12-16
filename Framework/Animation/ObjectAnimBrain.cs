@@ -23,7 +23,7 @@ namespace UnscriptedEngine
         private float playingDuration;
         private int playingCycles;
         private bool reversing;
-        private bool holdAtStartOnReverse;
+        private bool holdReversePose;
 
         public bool IsPlaying { get; private set; }
         public float Duration { get => duration; set => duration = Mathf.Max(0f, value); }
@@ -53,7 +53,7 @@ namespace UnscriptedEngine
             if (active.Count == 0) return;
             elapsed = 0;
             reversing = false;
-            holdAtStartOnReverse = false;
+            holdReversePose = false;
             playingDuration = duration;
             playingCycles = cycles;
             if (playingDuration <= 0f)
@@ -76,7 +76,6 @@ namespace UnscriptedEngine
                 return;
             }
             reversing = false;
-            holdAtStartOnReverse = false;
             if (elapsed >= playingDuration)
             {
                 Stop();
@@ -86,45 +85,35 @@ namespace UnscriptedEngine
         }
 
         /// <summary>Rewind a captured single cycle from its current pose.</summary>
-        public void PlayReverse()
+        public void PlayReverse() => StartReverse(holdStartPose: false);
+
+        /// <summary>Rewind a captured single cycle and retain the first sample until reset.</summary>
+        public void PlayReverseAndHold() => StartReverse(holdStartPose: true);
+
+        private void StartReverse(bool holdStartPose)
         {
             if (!isActiveAndEnabled || active.Count == 0 || playingCycles != 1) return;
-            holdAtStartOnReverse = false;
+            holdReversePose = holdStartPose;
             if (elapsed <= 0)
             {
-                ResetPose();
+                FinishReverse();
                 return;
             }
             reversing = true;
             StartClock();
         }
 
-        /// <summary>Rewind a single cycle from its current pose and retain the first curve sample until reset.</summary>
-        public void PlayReverseAndHold()
+        private void FinishReverse()
         {
-            if (!isActiveAndEnabled) return;
-            if (active.Count == 0 || playingCycles != 1)
+            if (!holdReversePose)
             {
                 ResetPose();
-                if (timeScale != null && !timeScale.DrivesMotion) return;
-                foreach (var component in GetAnimationComponents())
-                    if (component != null && !active.Contains(component) && component.Capture(this)) active.Add(component);
-                if (active.Count == 0) return;
-                playingDuration = duration;
-                playingCycles = 1;
-                elapsed = playingDuration;
-            }
-            holdAtStartOnReverse = true;
-            if (elapsed <= 0 || playingDuration <= 0f)
-            {
-                elapsed = 0;
-                Sample(0f);
-                Stop();
-                completed.Invoke();
                 return;
             }
-            reversing = true;
-            StartClock();
+
+            elapsed = 0;
+            Sample(0f);
+            Stop();
         }
 
         private void StartClock()
@@ -156,13 +145,7 @@ namespace UnscriptedEngine
                 elapsed -= step;
                 if (elapsed <= 0)
                 {
-                    elapsed = 0;
-                    if (holdAtStartOnReverse)
-                    {
-                        Sample(0f);
-                        Stop();
-                    }
-                    else ResetPose();
+                    FinishReverse();
                     completed.Invoke();
                 }
                 else Sample((float)(elapsed / playingDuration));
