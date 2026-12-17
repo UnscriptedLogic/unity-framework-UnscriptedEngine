@@ -23,6 +23,7 @@ namespace UnscriptedEngine
         private float playingDuration;
         private int playingCycles;
         private bool reversing;
+        private bool holdReversePose;
 
         public bool IsPlaying { get; private set; }
         public float Duration { get => duration; set => duration = Mathf.Max(0f, value); }
@@ -52,6 +53,7 @@ namespace UnscriptedEngine
             if (active.Count == 0) return;
             elapsed = 0;
             reversing = false;
+            holdReversePose = false;
             playingDuration = duration;
             playingCycles = cycles;
             if (playingDuration <= 0f)
@@ -83,16 +85,35 @@ namespace UnscriptedEngine
         }
 
         /// <summary>Rewind a captured single cycle from its current pose.</summary>
-        public void PlayReverse()
+        public void PlayReverse() => StartReverse(holdStartPose: false);
+
+        /// <summary>Rewind a captured single cycle and retain the first sample until reset.</summary>
+        public void PlayReverseAndHold() => StartReverse(holdStartPose: true);
+
+        private void StartReverse(bool holdStartPose)
         {
             if (!isActiveAndEnabled || active.Count == 0 || playingCycles != 1) return;
+            holdReversePose = holdStartPose;
             if (elapsed <= 0)
             {
-                ResetPose();
+                FinishReverse();
                 return;
             }
             reversing = true;
             StartClock();
+        }
+
+        private void FinishReverse()
+        {
+            if (!holdReversePose)
+            {
+                ResetPose();
+                return;
+            }
+
+            elapsed = 0;
+            Sample(0f);
+            Stop();
         }
 
         private void StartClock()
@@ -124,7 +145,7 @@ namespace UnscriptedEngine
                 elapsed -= step;
                 if (elapsed <= 0)
                 {
-                    ResetPose();
+                    FinishReverse();
                     completed.Invoke();
                 }
                 else Sample((float)(elapsed / playingDuration));
