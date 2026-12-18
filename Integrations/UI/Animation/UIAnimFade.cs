@@ -13,6 +13,8 @@ namespace UnscriptedEngine.UI
         private float from;
         private float to;
 
+        public float HiddenAlpha { get => hiddenAlpha; set => hiddenAlpha = Mathf.Clamp01(value); }
+
         protected override void CapturePose()
         {
             canvasGroup = GetComponent<CanvasGroup>();

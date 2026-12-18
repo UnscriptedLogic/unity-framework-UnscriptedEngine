@@ -19,6 +19,9 @@ namespace UnscriptedEngine.UI
         private UIAnimScale scaleAnimation;
 
         internal Vector2 PositionCorrection => positionCorrection;
+        public float EnterAngle { get => enterAngle; set => enterAngle = value; }
+        public float ExitAngle { get => exitAngle; set => exitAngle = value; }
+        public Vector2 PivotOffset { get => pivotOffset; set => pivotOffset = value; }
 
         protected override void CapturePose()
         {

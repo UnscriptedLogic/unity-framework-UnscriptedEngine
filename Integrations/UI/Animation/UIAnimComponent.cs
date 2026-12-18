@@ -69,6 +69,7 @@ namespace UnscriptedEngine.UI
         public float ExitDuration { get => exitDuration; set => exitDuration = Mathf.Max(0f, value); }
         public float EnterDelay { get => enterDelay; set => enterDelay = Mathf.Max(0f, value); }
         public float ExitDelay { get => exitDelay; set => exitDelay = Mathf.Max(0f, value); }
+        public AnimationCurve Easing { get => easing; set => easing = value; }
         public bool UseUnscaledTime { get => useUnscaledTime; set => useUnscaledTime = value; }
 
         public void Show() => Play(true);
