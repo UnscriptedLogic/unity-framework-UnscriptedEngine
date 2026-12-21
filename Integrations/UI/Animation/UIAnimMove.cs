@@ -12,6 +12,12 @@ namespace UnscriptedEngine.UI
         private Vector2 from;
         private Vector2 to;
 
+        /// <summary>Offset from the resting position the entrance starts at, in anchored UI units.</summary>
+        public Vector2 EnterOffset { get => enterOffset; set => enterOffset = value; }
+
+        /// <summary>Offset from the resting position the exit travels to, in anchored UI units.</summary>
+        public Vector2 ExitOffset { get => exitOffset; set => exitOffset = value; }
+
         protected override void CapturePose()
         {
             CachePositionEffects();
