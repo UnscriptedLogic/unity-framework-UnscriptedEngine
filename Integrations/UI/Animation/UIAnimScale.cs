@@ -19,9 +19,7 @@ namespace UnscriptedEngine.UI
         private Vector3 to;
         private Vector3 positionCorrection;
 
-        /// <summary>Hidden X and Y scale as multipliers of the resting scale.</summary>
         public Vector2 HiddenScaleXY { get => hiddenScaleXY; set => hiddenScaleXY = value; }
-
         internal Vector2 PositionCorrection => positionCorrection;
         internal Vector3 ScaleDelta { get; private set; }
         private Vector3 HiddenPose => Vector3.Scale(rest, new Vector3(hiddenScaleXY.x, hiddenScaleXY.y, hiddenDepthScale));
