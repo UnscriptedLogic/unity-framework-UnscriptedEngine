@@ -13,6 +13,7 @@ namespace UnscriptedEngine
         private readonly Func<bool> rotateBody;
         private float _cameraPitch, _seatedCameraYaw;
         private bool _isFirstPerson, _isThirdPersonAiming;
+        private bool _isActive = true;
         private bool inputBlocked;
         public float mouseSensitivity, gamepadLookSpeed, maxLookAngle;
         public bool IsFirstPerson => _isFirstPerson;
@@ -59,11 +60,38 @@ public Quaternion GetActiveCameraRotation()
         return camera.transform.rotation;
     }
 
-public void UpdateCameraMode()
+        public void SetActive(bool active)
+        {
+            _isActive = active;
+            UpdateCameraMode();
+        }
+
+        public void SetLookRotation(Quaternion worldRotation)
+        {
+            if (_isFirstPerson || _isThirdPersonAiming)
+            {
+                ApplyLookRotation(worldRotation);
+            }
+            else
+            {
+                AlignThirdPersonOrbit(worldRotation);
+            }
+        }
+
+        public void UpdateCameraMode()
     {
-        firstPersonCamera.Priority.Value = _isFirstPerson && !_isThirdPersonAiming ? 1 : 0;
-        thirdPersonCamera.Priority.Value = !_isFirstPerson && !_isThirdPersonAiming ? 1 : 0;
-        thirdPersonCameraAim.Priority.Value = _isThirdPersonAiming ? 10 : 0;
+        if (!_isActive)
+        {
+            if (firstPersonCamera != null) firstPersonCamera.Priority.Value = 0;
+            if (thirdPersonCamera != null) thirdPersonCamera.Priority.Value = 0;
+            if (thirdPersonCameraAim != null) thirdPersonCameraAim.Priority.Value = 0;
+        }
+        else
+        {
+            firstPersonCamera.Priority.Value = _isFirstPerson && !_isThirdPersonAiming ? 1 : 0;
+            thirdPersonCamera.Priority.Value = !_isFirstPerson && !_isThirdPersonAiming ? 1 : 0;
+            thirdPersonCameraAim.Priority.Value = _isThirdPersonAiming ? 10 : 0;
+        }
 
         if (_orbitInput != null)
             // The pawn supplies look input in every mode, including sensitivity and inversion.

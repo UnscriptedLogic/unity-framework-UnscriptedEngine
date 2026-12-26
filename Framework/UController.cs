@@ -1,3 +1,4 @@
+using System;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -10,6 +11,8 @@ namespace UnscriptedEngine
                 new NetworkObjectReference((NetworkObject)null),
                 NetworkVariableReadPermission.Everyone,
                 NetworkVariableWritePermission.Server);
+
+        public event Action<UPawn, UPawn> PawnChanged;
 
         public UPawn Pawn { get; private set; }
 
@@ -29,6 +32,11 @@ namespace UnscriptedEngine
         }
 
         public virtual bool Possess(UPawn pawn)
+        {
+            return Possess(pawn, false);
+        }
+
+        public virtual bool Possess(UPawn pawn, bool transferNetworkOwnership)
         {
             if (!IsServer)
             {
@@ -50,14 +58,24 @@ namespace UnscriptedEngine
 
             if (Pawn == pawn)
             {
+                if (transferNetworkOwnership && pawn.OwnerClientId != OwnerClientId)
+                {
+                    pawn.NetworkObject.ChangeOwnership(OwnerClientId);
+                }
+
                 return true;
             }
 
-            UnPossess();
+            UnPossess(transferNetworkOwnership);
 
             if (pawn.Controller != null && pawn.Controller != this)
             {
-                pawn.Controller.UnPossess();
+                pawn.Controller.UnPossess(transferNetworkOwnership);
+            }
+
+            if (transferNetworkOwnership && pawn.OwnerClientId != OwnerClientId)
+            {
+                pawn.NetworkObject.ChangeOwnership(OwnerClientId);
             }
 
             possessedPawnReference.Value = pawn.NetworkObject;
@@ -67,6 +85,11 @@ namespace UnscriptedEngine
         }
 
         public virtual void UnPossess()
+        {
+            UnPossess(false);
+        }
+
+        public virtual void UnPossess(bool releaseNetworkOwnership)
         {
             if (!IsServer)
             {
@@ -88,6 +111,11 @@ namespace UnscriptedEngine
 
             possessedPawnReference.Value = new NetworkObjectReference((NetworkObject)null);
             SetPawnFromPossession(null);
+
+            if (releaseNetworkOwnership && oldPawn.IsSpawned && !oldPawn.NetworkObject.IsPlayerObject && !oldPawn.IsOwnedByServer)
+            {
+                oldPawn.NetworkObject.RemoveOwnership();
+            }
         }
 
         protected override void OnDestroyed()
@@ -145,6 +173,8 @@ namespace UnscriptedEngine
                 Pawn.SetControllerFromPossession(this);
                 OnPossess(Pawn);
             }
+
+            PawnChanged?.Invoke(previousPawn, Pawn);
         }
     }
 }

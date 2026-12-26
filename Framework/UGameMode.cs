@@ -593,6 +593,18 @@ namespace UnscriptedEngine
             spawnedDefaultPawns.TryGetValue(pawn.OwnerClientId, out NetworkObject tracked) &&
             tracked == pawn.NetworkObject;
 
+        /// <summary>Updates the tracked active pawn for a client (e.g., after an in-place character swap).</summary>
+        public bool RegisterActiveDefaultPawn(ulong clientId, UPawn pawn)
+        {
+            if (!IsServer || pawn == null || !pawn.IsSpawned)
+            {
+                return false;
+            }
+
+            spawnedDefaultPawns[clientId] = pawn.NetworkObject;
+            return true;
+        }
+
         private void DespawnDefaultPawnForClient(ulong clientId)
         {
             if (!spawnedDefaultPawns.TryGetValue(clientId, out NetworkObject pawnNetworkObject))

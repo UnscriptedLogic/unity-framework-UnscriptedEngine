@@ -1,3 +1,4 @@
+using System;
 using Unity.Netcode;
 
 namespace UnscriptedEngine
@@ -9,6 +10,9 @@ namespace UnscriptedEngine
                 new NetworkObjectReference((NetworkObject)null),
                 NetworkVariableReadPermission.Everyone,
                 NetworkVariableWritePermission.Server);
+
+        public event Action<UController> Possessed;
+        public event Action<UController> UnPossessed;
 
         public UController Controller { get; private set; }
 
@@ -62,11 +66,13 @@ namespace UnscriptedEngine
             if (previousController != null)
             {
                 OnUnPossessed(previousController);
+                UnPossessed?.Invoke(previousController);
             }
 
             if (Controller != null)
             {
                 OnPossessed(Controller);
+                Possessed?.Invoke(Controller);
             }
         }
 
