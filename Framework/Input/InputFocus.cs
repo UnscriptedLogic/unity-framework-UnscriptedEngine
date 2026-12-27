@@ -17,12 +17,38 @@ namespace UnscriptedEngine
 
         private static readonly List<Lease> leases = new();
         private static bool gameplayCursorLocked;
+        private static bool pointerCaptureBypassed;
+
+        public static bool IsPointerCaptureBypassed => pointerCaptureBypassed;
+
+        /// <summary>
+        /// True when gameplay owns pointer/touch input (locked cursor on desktop/WebGL,
+        /// or active gameplay capture without modal focus leases when pointer capture is bypassed).
+        /// </summary>
+        public static bool IsGameplayCaptured
+        {
+            get
+            {
+                Prune();
+                return pointerCaptureBypassed
+                    ? gameplayCursorLocked && leases.Count == 0
+                    : Cursor.lockState == CursorLockMode.Locked;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetSession()
         {
             leases.Clear();
             gameplayCursorLocked = false;
+            pointerCaptureBypassed = Application.isMobilePlatform;
+            ApplyCursor();
+        }
+
+        public static void SetPointerCaptureBypassed(bool bypassed)
+        {
+            if (pointerCaptureBypassed == bypassed) return;
+            pointerCaptureBypassed = bypassed;
             ApplyCursor();
         }
 
@@ -60,7 +86,7 @@ namespace UnscriptedEngine
 
         private static void ApplyCursor()
         {
-            bool locked = gameplayCursorLocked && leases.Count == 0;
+            bool locked = !pointerCaptureBypassed && gameplayCursorLocked && leases.Count == 0;
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !locked;
         }

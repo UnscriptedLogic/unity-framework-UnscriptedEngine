@@ -170,7 +170,7 @@ public void AlignThirdPersonOrbit(Quaternion rotation)
 
 public void HandleLookInput(Vector2 input, bool isPointerDelta)
     {
-        if (inputBlocked || Cursor.lockState != CursorLockMode.Locked)
+        if (inputBlocked || !InputFocus.IsGameplayCaptured)
         {
             return;
         }
