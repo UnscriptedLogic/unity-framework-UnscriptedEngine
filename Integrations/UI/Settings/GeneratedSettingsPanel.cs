@@ -28,8 +28,13 @@ namespace UnscriptedEngine.UI.Settings
         private bool showAdvanced;
         private bool dirty;
         private Func<SettingsGroup, int> groupPriority;
+        private Func<SettingsGroup, bool> groupFilter;
+        private bool expandAllWhenFiltered;
         private readonly Dictionary<string, bool> collapsed = new Dictionary<string, bool>(StringComparer.Ordinal);
         private readonly List<GameObject> generated = new List<GameObject>();
+
+        public IReadOnlyList<SettingsGroup> ActiveGroups =>
+            service != null ? service.ActiveGroups : Array.Empty<SettingsGroup>();
 
         public SettingsTheme Theme
         {
@@ -76,6 +81,14 @@ namespace UnscriptedEngine.UI.Settings
         public void SetGroupPriority(Func<SettingsGroup, int> priority)
         {
             groupPriority = priority;
+            Refresh();
+        }
+
+        /// <summary>Restrict visible groups (for example, to a selected tab). Pass null to show all groups.</summary>
+        public void SetGroupFilter(Func<SettingsGroup, bool> filter, bool expandFiltered = true)
+        {
+            groupFilter = filter;
+            expandAllWhenFiltered = filter != null && expandFiltered;
             Refresh();
         }
 
@@ -133,9 +146,19 @@ namespace UnscriptedEngine.UI.Settings
             return searchableText.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        private bool MatchesGroupFilter(SettingsGroup group)
+        {
+            if (groupFilter == null) return true;
+            if (groupFilter(group)) return true;
+            return group.Children.Any(MatchesGroupFilter);
+        }
+
         private bool HasVisibleSettings(SettingsGroup group)
         {
-            return group.Settings.Any(MatchesFilter) || group.Children.Any(HasVisibleSettings);
+            if (groupFilter != null && !MatchesGroupFilter(group)) return false;
+            bool selfIncluded = groupFilter == null || groupFilter(group);
+            if (selfIncluded && group.Settings.Any(MatchesFilter)) return true;
+            return group.Children.Any(HasVisibleSettings);
         }
 
         private void RebuildVisibleGroups()
@@ -145,7 +168,7 @@ namespace UnscriptedEngine.UI.Settings
             foreach (SettingsGroup group in service.ActiveGroups)
             {
                 if (!HasVisibleSettings(group)) continue;
-                generated.Add(CreateGroup(group, content).gameObject);
+                AddFilteredGroup(group, content);
             }
             if (generated.Count == 0)
             {
@@ -157,6 +180,24 @@ namespace UnscriptedEngine.UI.Settings
                 }
                 else generated.Add(SettingsTemplateUI.Label(content, "No active settings match this view.").gameObject);
             }
+        }
+
+        private void AddFilteredGroup(SettingsGroup group, Transform parent)
+        {
+            // When a tab filters to specific child groups (e.g. General/Graphics), unwrap the
+            // parent container so the selected tab's settings appear directly at the top.
+            bool selfIncluded = groupFilter == null || groupFilter(group);
+            if (!selfIncluded)
+            {
+                foreach (SettingsGroup child in group.Children.OrderBy(GetGroupPriority).ThenBy(item => item.DisplayName, StringComparer.Ordinal))
+                {
+                    if (HasVisibleSettings(child))
+                        AddFilteredGroup(child, parent);
+                }
+                return;
+            }
+
+            generated.Add(CreateGroup(group, parent).gameObject);
         }
 
         private void ClearGeneratedGroups()
@@ -175,7 +216,7 @@ namespace UnscriptedEngine.UI.Settings
         {
             RectTransform root = SettingsTemplateUI.Rect(group.DisplayName, parent);
             SettingsTemplateUI.Vertical(root, 4);
-            bool isCollapsed = string.IsNullOrWhiteSpace(search) &&
+            bool isCollapsed = string.IsNullOrWhiteSpace(search) && !expandAllWhenFiltered &&
                 (collapsed.TryGetValue(group.Path, out bool previouslyCollapsed)
                     ? previouslyCollapsed : Array.IndexOf(initiallyCollapsedGroups, group.Path) >= 0 || GetGroupPriority(group) > 0);
             Button header = groupHeaderPrefab != null ? Instantiate(groupHeaderPrefab, root) :

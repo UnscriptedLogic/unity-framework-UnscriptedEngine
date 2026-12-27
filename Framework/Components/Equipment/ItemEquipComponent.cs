@@ -166,6 +166,14 @@ public class ItemEquipComponent : UObjectComponent
     /// <summary>Raised after the held item, visual, or selected held slot changes, including unequip.</summary>
     public event System.Action HeldItemChanged;
 
+    /// <summary>Collects contextual touch actions exposed by the currently equipped item behaviour.</summary>
+    public void CollectTouchActions(System.Collections.Generic.List<ItemTouchAction> actions)
+    {
+        if (actions == null) return;
+        if (heldBehaviour is IItemTouchActionProvider provider)
+            provider.CollectTouchActions(actions);
+    }
+
     internal Transform LocalEquipAnchor => equipAnchor != null ? equipAnchor : transform;
     internal bool MirrorsHeldPose => mirrorHeldPose;
 

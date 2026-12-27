@@ -10,6 +10,8 @@ namespace UnscriptedEngine
         private readonly CinemachineCamera firstPersonCamera, thirdPersonCamera, thirdPersonCameraAim;
         private readonly CinemachineOrbitalFollow _thirdPersonOrbit;
         private readonly CinemachineInputAxisController _orbitInput;
+        private readonly CinemachineCameraOffset _thirdPersonOffset;
+        private readonly float _authoredThirdPersonOffsetX;
         private readonly Func<bool> rotateBody;
         private float _cameraPitch, _seatedCameraYaw;
         private bool _isFirstPerson, _isThirdPersonAiming;
@@ -33,7 +35,17 @@ namespace UnscriptedEngine
             mouseSensitivity = pointerSensitivity; gamepadLookSpeed = stickSpeed; maxLookAngle = pitchLimit;
             _thirdPersonOrbit = third.GetComponent<CinemachineOrbitalFollow>();
             _orbitInput = third.GetComponent<CinemachineInputAxisController>();
+            _thirdPersonOffset = third.GetComponent<CinemachineCameraOffset>();
+            _authoredThirdPersonOffsetX = _thirdPersonOffset != null ? _thirdPersonOffset.Offset.x : 0f;
             aim.BlendHint |= CinemachineCore.BlendHints.FreezeWhenBlendingOut;
+        }
+
+        public void SetThirdPersonCentered(bool centered)
+        {
+            if (_thirdPersonOffset == null) return;
+            Vector3 offset = _thirdPersonOffset.Offset;
+            offset.x = centered ? 0f : _authoredThirdPersonOffsetX;
+            _thirdPersonOffset.Offset = offset;
         }
         public void SetFirstPerson()
     {
