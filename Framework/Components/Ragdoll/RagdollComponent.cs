@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnscriptedEngine.PhysicsGrab;
 
 namespace UnscriptedEngine
 {
@@ -37,6 +38,10 @@ namespace UnscriptedEngine
         [Tooltip("Keeps body colliders enabled while animated so they can act as hitboxes.")]
         private bool keepCollidersWhenInactive;
 
+        [SerializeField]
+        [Tooltip("If any ragdoll limb is turned kinematic while active (such as from a physics wand), the ragdoll cannot be disabled and stays active.")]
+        private bool preventDisableWhileAnyLimbKinematic;
+
         [Header("Character")]
         [SerializeField]
         [Tooltip("Character colliders, such as a CharacterController or capsule, disabled while ragdolling. Body colliders never collide with them.")]
@@ -58,6 +63,12 @@ namespace UnscriptedEngine
         public bool IsActive => isActive;
         public IReadOnlyList<Rigidbody> Bodies => bodies;
         public Animator Animator => animator;
+        public bool PreventDisableWhileAnyLimbKinematic
+        {
+            get => preventDisableWhileAnyLimbKinematic;
+            set => preventDisableWhileAnyLimbKinematic = value;
+        }
+        public bool IsDeactivationBlocked => isActive && preventDisableWhileAnyLimbKinematic && HasAnyKinematicLimb();
         internal IReadOnlyList<RagdollFollower> Followers => followers;
 
         /// <summary>Raised after the ragdoll is activated (true) or deactivated (false).</summary>
@@ -89,8 +100,29 @@ namespace UnscriptedEngine
             if (active == isActive)
                 return;
 
+            if (!active && IsDeactivationBlocked)
+                return;
+
             ApplyState(active);
             ActiveChanged?.Invoke(active);
+        }
+
+        /// <summary>Returns true when any ragdoll body Rigidbody is currently kinematic or spring-anchored.</summary>
+        public bool HasAnyKinematicLimb()
+        {
+            foreach (Rigidbody body in bodies)
+            {
+                if (body == null)
+                    continue;
+
+                if (body.isKinematic)
+                    return true;
+
+                if (body.TryGetComponent(out PhysicsSpringAnchor anchor) && anchor.IsAnchored)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>Applies the same force to every body, for example an explosion push.</summary>

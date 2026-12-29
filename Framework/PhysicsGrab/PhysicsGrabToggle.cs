@@ -7,7 +7,8 @@ namespace UnscriptedEngine.PhysicsGrab
     {
         Kinematic = 0,
         LockPosition = 1,
-        LockRotation = 2
+        LockRotation = 2,
+        SpringAnchor = 3
     }
 
     public static class PhysicsGrabToggles
@@ -25,6 +26,10 @@ namespace UnscriptedEngine.PhysicsGrab
                         body.WakeUp();
                         return false;
                     }
+                    if (body.TryGetComponent(out PhysicsSpringAnchor activeAnchor))
+                    {
+                        activeAnchor.Release();
+                    }
                     Vector3 position = body.position;
                     Quaternion rotation = body.rotation;
                     body.isKinematic = true;
@@ -35,6 +40,19 @@ namespace UnscriptedEngine.PhysicsGrab
                     return FlipConstraint(body, RigidbodyConstraints.FreezePosition);
                 case PhysicsGrabToggle.LockRotation:
                     return FlipConstraint(body, RigidbodyConstraints.FreezeRotation);
+                case PhysicsGrabToggle.SpringAnchor:
+                    if (body.TryGetComponent(out PhysicsSpringAnchor existing) && existing.IsAnchored)
+                    {
+                        existing.Release();
+                        return false;
+                    }
+                    if (body.isKinematic)
+                    {
+                        body.isKinematic = false;
+                    }
+                    PhysicsSpringAnchor anchor = existing != null ? existing : body.gameObject.AddComponent<PhysicsSpringAnchor>();
+                    anchor.AnchorAtCurrentPose();
+                    return anchor.IsAnchored;
                 default:
                     return false;
             }
@@ -48,11 +66,12 @@ namespace UnscriptedEngine.PhysicsGrab
                 case PhysicsGrabToggle.Kinematic: return body.isKinematic;
                 case PhysicsGrabToggle.LockPosition: return HasAll(body.constraints, RigidbodyConstraints.FreezePosition);
                 case PhysicsGrabToggle.LockRotation: return HasAll(body.constraints, RigidbodyConstraints.FreezeRotation);
+                case PhysicsGrabToggle.SpringAnchor: return body.TryGetComponent(out PhysicsSpringAnchor anchor) && anchor.IsAnchored;
                 default: return false;
             }
         }
 
-        public static bool IsValid(PhysicsGrabToggle toggle) => toggle <= PhysicsGrabToggle.LockRotation;
+        public static bool IsValid(PhysicsGrabToggle toggle) => toggle <= PhysicsGrabToggle.SpringAnchor;
 
         internal static bool HasAll(RigidbodyConstraints constraints, RigidbodyConstraints flags) => (constraints & flags) == flags;
 

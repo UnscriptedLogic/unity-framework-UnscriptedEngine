@@ -59,10 +59,16 @@ namespace UnscriptedEngine.Transforms
         public void Present(Camera camera, TransformSelection selection, TransformToolMode tool, Vector3 pivot,
             Quaternion basis, TransformGizmoHandle hovered)
         {
+            Present(camera, selection, tool, pivot, basis, hovered, 90f);
+        }
+
+        public void Present(Camera camera, TransformSelection selection, TransformToolMode tool, Vector3 pivot,
+            Quaternion basis, TransformGizmoHandle hovered, float screenSizePixels)
+        {
             if (!initialized || camera == null) return;
             mode = tool;
             transform.SetPositionAndRotation(pivot, basis);
-            Size = WorldUnitsPerPixel(camera, pivot) * 90f;
+            Size = WorldUnitsPerPixel(camera, pivot) * Mathf.Max(24f, screenSizePixels);
             transform.localScale = Vector3.one * Size;
             bool rotation = tool == TransformToolMode.Rotate;
             center.gameObject.SetActive(!rotation);
@@ -95,10 +101,16 @@ namespace UnscriptedEngine.Transforms
 
         public TransformGizmoHandle Pick(Camera camera, Vector2 pointer)
         {
+            return Pick(camera, pointer, 11f);
+        }
+
+        public TransformGizmoHandle Pick(Camera camera, Vector2 pointer, float pickRadiusPixels)
+        {
             if (!initialized || camera == null || camera.WorldToScreenPoint(Pivot).z <= 0f) return TransformGizmoHandle.None;
+            float radius = Mathf.Max(4f, pickRadiusPixels);
             Vector2 screenPivot = camera.WorldToScreenPoint(Pivot);
-            if (mode != TransformToolMode.Rotate && Vector2.Distance(pointer, screenPivot) <= 10f) return TransformGizmoHandle.Center;
-            float nearest = 11f;
+            if (mode != TransformToolMode.Rotate && Vector2.Distance(pointer, screenPivot) <= radius) return TransformGizmoHandle.Center;
+            float nearest = radius;
             TransformGizmoHandle picked = TransformGizmoHandle.None;
             int count = mode == TransformToolMode.Rotate ? 4 : 3;
             for (int index = 0; index < count; index++)
