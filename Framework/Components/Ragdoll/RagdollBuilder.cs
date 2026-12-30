@@ -458,7 +458,7 @@ namespace UnscriptedEngine
                 case RagdollBone.LeftLowerArm:
                 case RagdollBone.RightLowerArm: return new JointProfile(-120f, 0f, 0f, 0f);
                 case RagdollBone.LeftUpperLeg:
-                case RagdollBone.RightUpperLeg: return new JointProfile(-20f, 80f, 30f, 15f);
+                case RagdollBone.RightUpperLeg: return new JointProfile(-35f, 115f, 70f, 45f);
                 default: return new JointProfile(-120f, 0f, 0f, 0f);
             }
         }
