@@ -50,9 +50,23 @@ namespace UnscriptedEngine.Configuration
         public bool InRange(Transform observer, float range)
         {
             if (observer == null || range <= 0f) return false;
-            IConfigurationRange bounds = GetComponent<IConfigurationRange>();
-            return bounds != null ? bounds.IsWithinConfigurationRange(observer.position, range)
-                : (observer.position - transform.position).sqrMagnitude <= range * range;
+            IConfigurationRange[] ranges = GetComponents<IConfigurationRange>();
+            if (ranges.Length > 0)
+            {
+                bool evaluatedEnabled = false;
+                for (int index = 0; index < ranges.Length; index++)
+                {
+                    IConfigurationRange bounds = ranges[index];
+                    if (bounds is Behaviour behaviour && !behaviour.isActiveAndEnabled) continue;
+                    evaluatedEnabled = true;
+                    if (bounds.IsWithinConfigurationRange(observer.position, range)) return true;
+                }
+                if (evaluatedEnabled) return false;
+                for (int index = 0; index < ranges.Length; index++)
+                    if (ranges[index].IsWithinConfigurationRange(observer.position, range)) return true;
+                return false;
+            }
+            return (observer.position - transform.position).sqrMagnitude <= range * range;
         }
 
         /// <summary>Find the nearest inspectable surface. Unmarked triggers are transparent; solid geometry blocks inspection.</summary>
