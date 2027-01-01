@@ -93,11 +93,18 @@ namespace UnscriptedEngine.PhysicsGrab
         /// <summary>Sets an explicit world-space anchor pose.</summary>
         public void SetAnchorPose(Vector3 worldPosition, Quaternion worldRotation)
         {
+            if (targetBody == null)
+            {
+                targetBody = GetComponent<Rigidbody>();
+            }
+
             anchorPosition = worldPosition;
             anchorRotation = worldRotation;
             isAnchored = true;
+            enabled = true;
             if (targetBody != null)
             {
+                wasHeldLastStep = PhysicsGrabHold.IsHeld(targetBody);
                 targetBody.WakeUp();
             }
         }
